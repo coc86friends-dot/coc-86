@@ -10,7 +10,7 @@ import {
   X,
   Users,
   ShieldCheck,
-  UserPlus,
+  Plus,
 } from 'lucide-react';
 import { Language, MemberProfile, ProfessionKey } from '../types';
 import {
@@ -18,6 +18,7 @@ import {
   formatWhatsAppLink,
   getInitials,
   getProfessionLabel,
+  getSafeAvatarSrc,
   PROFESSION_OPTIONS,
   t,
 } from '../utils/translations';
@@ -31,6 +32,7 @@ interface DirectoryPageProps {
   onGoToLogin: () => void;
   onOpenRegister: () => void;
   onOpenProfile: () => void;
+  onAddMyWork: () => void;
 }
 
 export const DirectoryPage: React.FC<DirectoryPageProps> = ({
@@ -41,6 +43,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   onGoToLogin,
   onOpenRegister,
   onOpenProfile,
+  onAddMyWork,
 }) => {
   const [search, setSearch] = useState('');
   const [bloodFilter, setBloodFilter] = useState<string>('ALL');
@@ -121,11 +124,12 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             {t(lang, 'প্রোফাইল এডিট করুন', 'Edit Profile')}
           </button>
           <button
-            onClick={onOpenRegister}
+            type="button"
+            onClick={onAddMyWork}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#116530] text-white text-sm font-semibold hover:bg-[#0B4120] transition-colors cursor-pointer"
           >
-            <UserPlus className="w-4 h-4" />
-            {t(lang, 'নতুন নিবন্ধন', 'New Registration')}
+            <Plus className="w-4 h-4" />
+            {t(lang, 'আমার কাজ যোগ করুন', 'Add My Work')}
           </button>
         </div>
       </div>
@@ -197,12 +201,12 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             >
               <div>
                 <div className="flex items-start gap-4">
-                  {m.photoUrl && /^https?:\/\//i.test(m.photoUrl) ? (
+                  {getSafeAvatarSrc(m.photoUrl) ? (
                     <img
-                      src={m.photoUrl}
+                      src={getSafeAvatarSrc(m.photoUrl)!}
                       alt={m.fullNameEn}
                       referrerPolicy="no-referrer"
-                      className="w-13 h-13 rounded-full object-cover border-2 border-[#D95D24] shrink-0"
+                      className="w-13 h-13 rounded-full object-cover border-2 border-[#D95D24] bg-white shrink-0"
                     />
                   ) : (
                     <div className="w-13 h-13 rounded-full bg-[#116530] border-2 border-[#D95D24] text-[#FFE2CC] font-display text-lg font-bold flex items-center justify-center shrink-0">
@@ -291,12 +295,12 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
           <div className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="p-6 bg-[#0B4120] text-white flex items-start justify-between gap-4">
               <div className="flex items-center gap-4 min-w-0">
-                {selected.photoUrl && /^https?:\/\//i.test(selected.photoUrl) ? (
+                {getSafeAvatarSrc(selected.photoUrl) ? (
                   <img
-                    src={selected.photoUrl}
+                    src={getSafeAvatarSrc(selected.photoUrl)!}
                     alt={selected.fullNameEn}
                     referrerPolicy="no-referrer"
-                    className="w-16 h-16 rounded-full object-cover border-2 border-[#D95D24] shrink-0"
+                    className="w-16 h-16 rounded-full object-cover border-2 border-[#D95D24] bg-white shrink-0"
                   />
                 ) : (
                   <div className="w-16 h-16 rounded-full bg-[#116530] border-2 border-[#D95D24] text-[#FFE2CC] font-display text-xl font-bold flex items-center justify-center shrink-0">

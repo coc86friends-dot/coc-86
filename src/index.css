@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Playfair Display", "Hind Siliguri", "Noto Sans Bengali", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
-  --font-bn-sans: "Hind Siliguri", "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: "Tiro Bangla", "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", "Tiro Bangla", Georgia, serif;
+  --font-bn-serif: "Tiro Bangla", Georgia, serif;
   --color-forest-900: #0B4120;
   --color-forest-800: #116530;
   --color-forest-700: #157A3B;
@@ -31,17 +31,18 @@
     min-height: 100vh;
   }
 
-  .lang-bn {
-    font-family: var(--font-bn-sans);
-    letter-spacing: 0.005em;
-  }
-
+  .lang-bn,
   .lang-bn h1,
   .lang-bn h2,
   .lang-bn h3,
+  .lang-bn h4,
+  .lang-bn button,
+  .lang-bn input,
+  .lang-bn select,
+  .lang-bn textarea,
   .lang-bn .font-display {
-    font-family: var(--font-bn-sans);
-    letter-spacing: -0.01em;
+    font-family: "Tiro Bangla", Georgia, serif;
+    letter-spacing: 0.005em;
   }
 }
 

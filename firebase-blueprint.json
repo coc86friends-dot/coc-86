@@ -67,7 +67,7 @@
         "spouseName": { "type": "string", "maxLength": 150 },
         "sonName": { "type": "string", "maxLength": 150 },
         "daughterName": { "type": "string", "maxLength": 150 },
-        "photoUrl": { "type": "string", "maxLength": 1000 },
+        "photoUrl": { "type": "string", "maxLength": 150000 },
         "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "role": { "type": "string", "enum": ["member", "assistant_admin", "super_admin"] },
         "isSample": { "type": "boolean" },

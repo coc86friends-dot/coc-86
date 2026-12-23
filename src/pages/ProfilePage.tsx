@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Pencil,
   Save,
@@ -13,14 +13,17 @@ import {
   Users,
   Camera,
   UserPlus,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import { BloodGroup, Language, MemberProfile, ProfessionKey } from '../types';
 import {
   BLOOD_GROUPS,
+  compressImageToDataUrl,
   formatWhatsAppLink,
   getInitials,
   getProfessionLabel,
-  isValidSafeUrl,
+  getSafeAvatarSrc,
   PROFESSION_OPTIONS,
   t,
 } from '../utils/translations';
@@ -60,6 +63,56 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [sonName, setSonName] = useState(profile?.sonName || '');
   const [daughterName, setDaughterName] = useState(profile?.daughterName || '');
   const [photoUrl, setPhotoUrl] = useState(profile?.photoUrl || '');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const editFileInputRef = useRef<HTMLInputElement | null>(null);
+  const viewFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handlePhotoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    saveImmediately: boolean
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoError('');
+    setPhotoBusy(true);
+    try {
+      const compressed = await compressImageToDataUrl(file, 256);
+      setPhotoUrl(compressed);
+      if (saveImmediately && profile) {
+        await onUpdateProfile({
+          fullNameBn: profile.fullNameBn,
+          fullNameEn: profile.fullNameEn,
+          nickname: profile.nickname,
+          whatsapp: profile.whatsapp,
+          email: profile.email,
+          bloodGroup: profile.bloodGroup,
+          currentDistrict: profile.currentDistrict,
+          currentCountry: profile.currentCountry,
+          permanentDistrict: profile.permanentDistrict,
+          permanentCountry: profile.permanentCountry,
+          profession: profile.profession,
+          designation: profile.designation || '',
+          spouseName: profile.spouseName || '',
+          sonName: profile.sonName || '',
+          daughterName: profile.daughterName || '',
+          photoUrl: compressed,
+        });
+        setSavedMsg(true);
+      }
+    } catch {
+      setPhotoError(
+        t(
+          lang,
+          'ছবিটি প্রক্রিয়াকরণ করা যায়নি। অনুগ্রহ করে অন্য একটি JPG/PNG ছবি নির্বাচন করুন।',
+          'Could not process this image. Please choose another JPG or PNG photo.'
+        )
+      );
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   const startEdit = () => {
     if (!profile) return;
@@ -137,10 +190,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     );
   }
 
-  const avatarSrc =
-    profile.photoUrl && (profile.photoUrl.startsWith('https://') || isValidSafeUrl(profile.photoUrl))
-      ? profile.photoUrl
-      : null;
+  const avatarSrc = getSafeAvatarSrc(profile.photoUrl);
+  const editPreviewSrc = getSafeAvatarSrc(photoUrl);
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 pb-16">
@@ -186,6 +237,77 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             >
               <X className="w-5 h-5" />
             </button>
+          </div>
+
+          {/* Profile Photo Upload Card */}
+          <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center gap-5">
+            <div className="relative shrink-0 mx-auto sm:mx-0">
+              {editPreviewSrc ? (
+                <img
+                  src={editPreviewSrc}
+                  alt={fullNameEn || profile.fullNameEn}
+                  referrerPolicy="no-referrer"
+                  className="w-24 h-24 rounded-full object-cover border-[3px] border-[#D97706] bg-white"
+                />
+              ) : (
+                <div className="w-24 h-24 rounded-full bg-[#116530] border-[3px] border-[#D97706] text-[#FFE2CC] font-display text-3xl font-bold flex items-center justify-center">
+                  {getInitials(fullNameEn || profile.fullNameEn)}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => editFileInputRef.current?.click()}
+                disabled={photoBusy}
+                aria-label={t(lang, 'ছবি নির্বাচন করুন', 'Choose photo')}
+                className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white border-2 border-white flex items-center justify-center cursor-pointer shadow-sm"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+              <input
+                ref={editFileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => handlePhotoFileChange(e, false)}
+                className="hidden"
+              />
+            </div>
+
+            <div className="flex-1 text-center sm:text-left space-y-2">
+              <h3 className="text-base font-semibold text-[#0F294A]">
+                {t(lang, 'প্রোফাইল ছবি আপলোড করুন', 'Profile Photo Upload')}
+              </h3>
+              <p className="text-sm text-slate-600">
+                {t(
+                  lang,
+                  'ফোন বা কম্পিউটার গ্যালারি থেকে ছবি নির্বাচন করুন। ছবিটি স্বয়ংক্রিয়ভাবে বৃত্তাকারে রিসাইজ ও কমপ্রেস হয়ে বন্ধুদের তালিকায় দেখানো হবে।',
+                  'Pick a photo from your phone or computer gallery. It is automatically resized and compressed to appear in your Friends Directory card.'
+                )}
+              </p>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={photoBusy}
+                  onClick={() => editFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  <Upload className="w-4 h-4" />
+                  {photoBusy
+                    ? t(lang, 'প্রস্তুত হচ্ছে...', 'Processing...')
+                    : t(lang, 'গ্যালারি থেকে ছবি আপলোড', 'Upload Photo')}
+                </button>
+                {photoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPhotoUrl('')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-slate-300 text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-sm font-medium cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    {t(lang, 'ছবি মুছুন', 'Remove')}
+                  </button>
+                )}
+              </div>
+              {photoError && <p className="text-sm text-rose-700">{photoError}</p>}
+            </div>
           </div>
 
           {/* Section 1: Core Info */}
@@ -259,15 +381,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <div className="md:col-span-2">
                 <label className="block text-sm font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
                   <Camera className="w-4 h-4 text-[#116530]" />
-                  {t(lang, 'প্রোফাইল ছবির লিংক (Profile Photo URL)', 'Profile Photo URL')}
+                  {t(lang, 'অথবা ছবির সরাসরি লিংক দিন (ঐচ্ছিক)', 'Or Paste a Photo URL (Optional)')}
                 </label>
                 <input
                   type="url"
-                  value={photoUrl}
+                  value={photoUrl.startsWith('data:') ? '' : photoUrl}
                   onChange={(e) => setPhotoUrl(e.target.value)}
                   placeholder="https://..."
                   className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
                 />
+                {photoUrl.startsWith('data:') && (
+                  <p className="text-xs text-[#116530] mt-1">
+                    {t(lang, 'গ্যালারি থেকে আপলোড করা ছবি সংরক্ষণের জন্য প্রস্তুত।', 'Uploaded gallery photo is ready to save.')}
+                  </p>
+                )}
               </div>
 
               <div className="md:col-span-2">
@@ -343,18 +470,37 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         /* Member Dashboard Summary Card */
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
           <div className="bg-[#0B4120] text-white p-7 md:p-8 flex flex-col sm:flex-row sm:items-center gap-5">
-            {avatarSrc ? (
-              <img
-                src={avatarSrc}
-                alt={profile.fullNameEn}
-                referrerPolicy="no-referrer"
-                className="w-24 h-24 rounded-full object-cover border-4 border-[#D95D24] bg-white shrink-0"
+            <div className="relative shrink-0 self-start sm:self-center">
+              {avatarSrc ? (
+                <img
+                  src={avatarSrc}
+                  alt={profile.fullNameEn}
+                  referrerPolicy="no-referrer"
+                  className="w-24 h-24 rounded-full object-cover border-[3px] border-[#D97706] bg-white"
+                />
+              ) : (
+                <div className="w-24 h-24 rounded-full bg-[#116530] border-[3px] border-[#D97706] text-[#FFE2CC] font-display text-3xl font-bold flex items-center justify-center">
+                  {getInitials(profile.fullNameEn)}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={photoBusy}
+                onClick={() => viewFileInputRef.current?.click()}
+                title={t(lang, 'প্রোফাইল ছবি আপলোড / পরিবর্তন করুন', 'Upload / Change Profile Photo')}
+                aria-label={t(lang, 'প্রোফাইল ছবি আপলোড করুন', 'Upload profile photo')}
+                className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#D97706] hover:bg-[#B45309] text-white border-2 border-white flex items-center justify-center cursor-pointer shadow-md disabled:opacity-60"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+              <input
+                ref={viewFileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => handlePhotoFileChange(e, true)}
+                className="hidden"
               />
-            ) : (
-              <div className="w-24 h-24 rounded-full bg-[#116530] border-4 border-[#D95D24] text-[#FFE2CC] font-display text-3xl font-bold flex items-center justify-center shrink-0">
-                {getInitials(profile.fullNameEn)}
-              </div>
-            )}
+            </div>
 
             <div className="flex-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#F4A261] font-medium">

@@ -139,7 +139,7 @@ service cloud.firestore {
         isOptStr(data, 'spouseName', 150) &&
         isOptStr(data, 'sonName', 150) &&
         isOptStr(data, 'daughterName', 150) &&
-        isOptStr(data, 'photoUrl', 1000) &&
+        isOptStr(data, 'photoUrl', 150000) &&
         data.approvalStatus in ['pending', 'approved', 'rejected'] &&
         data.role in ['member', 'assistant_admin', 'super_admin'] &&
         (!('isSample' in data) || data.isSample is bool) &&
@@ -340,13 +340,13 @@ service cloud.firestore {
       allow delete: if isValidId(videoId) && isAdmin();
     }
 
-    // Creative Works Showcase (Public read, Admin write)
+    // Creative Works Showcase (Public read, Approved member create/own-manage, Admin full manage)
     match /creativeWorks/{workId} {
       allow get: if isValidId(workId);
       allow list: if true;
-      allow create: if isValidId(workId) && isValidCreativeWork(incoming()) && isAdmin() && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(workId) && isValidCreativeWork(incoming()) && isAdmin() && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(workId) && isAdmin();
+      allow create: if isValidId(workId) && isValidCreativeWork(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(workId) && isValidCreativeWork(incoming()) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(workId) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid));
     }
   }
 }

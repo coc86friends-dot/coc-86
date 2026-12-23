@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Home,
   BookOpen,
@@ -8,16 +8,11 @@ import {
   Image as ImageIcon,
   Video,
   Sparkles,
-  ChevronDown,
-  ChevronRight,
   Settings,
   Download,
   Bell,
   RefreshCw,
   X,
-  Smartphone,
-  BookMarked,
-  Youtube,
   UserCircle2,
   LogOut,
   LogIn,
@@ -70,8 +65,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSignIn,
   onSignOut,
 }) => {
-  const [creativeOpen, setCreativeOpen] = useState(true);
-
   const navItemClass = (active: boolean, locked = false) =>
     `w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left text-[15px] font-medium transition-colors ${
       locked
@@ -85,32 +78,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     isPending
       ? `${label} — ${t(lang, 'অ্যাডমিন অনুমোদনের পর উন্মুক্ত হবে', 'Unlocks after Admin approval')}`
       : label;
-
-  const creativeCategories: {
-    id: CreativeCategory;
-    bn: string;
-    en: string;
-    icon: React.ReactNode;
-  }[] = [
-    {
-      id: 'app',
-      bn: 'মোবাইল/ওয়েব অ্যাপ',
-      en: 'Mobile/Web Apps',
-      icon: <Smartphone className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'book',
-      bn: 'বই ও প্রকাশনা',
-      en: 'Books & Publications',
-      icon: <BookMarked className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'channel',
-      bn: 'ওয়েবসাইট/ইউটিউব চ্যানেল',
-      en: 'Websites/YouTube Channels',
-      icon: <Youtube className="w-4 h-4 shrink-0" />,
-    },
-  ];
 
   const isRestrictedPage = (page: PageId) =>
     page !== 'home' && page !== 'history' && page !== 'logo';
@@ -252,63 +219,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </button>
 
-        {/* Expandable Creative Works Submenu */}
-        <div>
-          <button
-            type="button"
-            disabled={isPending}
-            aria-disabled={isPending}
-            onClick={() => {
-              if (isPending) return;
-              if (isCollapsed) {
-                handleSelect('creative', activeCreativeTab);
-              } else {
-                setCreativeOpen((prev) => !prev);
-                if (activePage !== 'creative') {
-                  onNavigate('creative', activeCreativeTab);
-                }
-              }
-            }}
-            className={navItemClass(activePage === 'creative', isPending)}
-            title={lockedTitle(t(lang, 'বন্ধুদের সৃজনশীল কাজ', 'Creative Works'))}
-          >
-            <Sparkles className="w-5 h-5 shrink-0" />
-            {!isCollapsed && (
-              <>
-                <span className="flex-1 truncate">{t(lang, 'বন্ধুদের সৃজনশীল কাজ', 'Creative Works')}</span>
-                {isPending ? (
-                  <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                ) : creativeOpen ? (
-                  <ChevronDown className="w-4 h-4 shrink-0 opacity-75" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 shrink-0 opacity-75" />
-                )}
-              </>
-            )}
-          </button>
-
-          {!isCollapsed && !isPending && creativeOpen && (
-            <div className="mt-1 ml-5 pl-3 border-l border-slate-200 space-y-1">
-              {creativeCategories.map((cat) => {
-                const isSubActive = activePage === 'creative' && activeCreativeTab === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    onClick={() => handleSelect('creative', cat.id)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-[14px] transition-colors cursor-pointer ${
-                      isSubActive
-                        ? 'text-[#D95D24] font-semibold bg-[#FFF4ED]'
-                        : 'text-slate-600 hover:text-[#116530] hover:bg-slate-50'
-                    }`}
-                  >
-                    {cat.icon}
-                    <span className="truncate">{t(lang, cat.bn, cat.en)}</span>
-                  </button>
-                );
-              })}
-            </div>
+        {/* Direct Creative Works Menu Button */}
+        <button
+          type="button"
+          disabled={isPending}
+          aria-disabled={isPending}
+          onClick={() => handleSelect('creative', activeCreativeTab)}
+          className={navItemClass(activePage === 'creative', isPending)}
+          title={lockedTitle(t(lang, 'বন্ধুদের সৃজনশীল কাজ', 'Creative Works'))}
+        >
+          <Sparkles className="w-5 h-5 shrink-0" />
+          {!isCollapsed && (
+            <>
+              <span className="flex-1 truncate">{t(lang, 'বন্ধুদের সৃজনশীল কাজ', 'Creative Works')}</span>
+              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+            </>
           )}
-        </div>
+        </button>
 
         {/* Personal Dashboard / Edit Profile */}
         <button

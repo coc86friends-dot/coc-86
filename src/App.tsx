@@ -112,6 +112,7 @@ function MainApp() {
   const [lang, setLang] = useState<Language>(() => readLocal('lang', 'bn'));
   const [activePage, setActivePage] = useState<PageId>('home');
   const [activeCreativeTab, setActiveCreativeTab] = useState<CreativeCategory>('app');
+  const [openAddWorkModal, setOpenAddWorkModal] = useState(false);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -872,13 +873,13 @@ function MainApp() {
     });
   };
 
-  // Creative Works CRUD
+  // Creative Works CRUD (approved members & admins can add; admins or author can delete)
   const handleAddWork = async (
     data: Omit<CreativeWork, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
   ) => {
     const id = `cw-${Date.now()}`;
     const item: CreativeWork = { id, authorUid: user?.uid || 'preview-admin', ...data };
-    if (user && realIsAdmin) {
+    if (user && effectiveCanViewPrivate) {
       try {
         await setDoc(doc(db, 'creativeWorks', id), {
           ...data,
@@ -899,7 +900,9 @@ function MainApp() {
   };
 
   const handleDeleteWork = async (id: string) => {
-    if (user && realIsAdmin) {
+    const target = creativeWorks.find((w) => w.id === id);
+    const canDelete = realIsAdmin || (Boolean(user) && target?.authorUid === user?.uid);
+    if (user && canDelete) {
       try {
         await deleteDoc(doc(db, 'creativeWorks', id));
       } catch {
@@ -1153,6 +1156,10 @@ function MainApp() {
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
               onOpenProfile={() => handleNavigate('profile')}
+              onAddMyWork={() => {
+                setOpenAddWorkModal(true);
+                handleNavigate('creative');
+              }}
             />
           )}
 
@@ -1200,6 +1207,12 @@ function MainApp() {
               works={creativeWorks}
               activeTab={activeCreativeTab}
               isAdmin={effectiveIsAdmin}
+              canSubmitWork={effectiveCanViewPrivate}
+              currentUid={user?.uid}
+              defaultCreatorNameBn={activeProfile?.fullNameBn || ''}
+              defaultCreatorNameEn={activeProfile?.fullNameEn || user?.displayName || ''}
+              autoOpenAdd={openAddWorkModal}
+              onAutoOpenHandled={() => setOpenAddWorkModal(false)}
               onChangeTab={setActiveCreativeTab}
               onAddWork={handleAddWork}
               onDeleteWork={handleDeleteWork}
