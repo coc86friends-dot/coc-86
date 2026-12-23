@@ -1023,8 +1023,8 @@ function MainApp() {
             >
               <Coc86Crest
                 logoUrl={siteConfig.logoUrl}
-                size={36}
-                className="ring-2 ring-white shadow-sm"
+                size={38}
+                glow
               />
               <span className="font-display text-lg sm:text-xl font-bold text-[#0F294A] truncate whitespace-nowrap">
                 COC 86
