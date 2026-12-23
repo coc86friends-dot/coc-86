@@ -191,13 +191,10 @@ export const HomePage: React.FC<HomePageProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={() => onNavigate('profile')}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#1E3A8A] hover:bg-[#0F294A] text-white text-sm font-semibold cursor-pointer shrink-0 whitespace-nowrap"
-          >
-            {t(lang, 'আমার প্রোফাইল দেখুন', 'View My Profile')}
-            <ArrowRight className="w-4 h-4" />
-          </button>
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[#B84919] text-sm font-semibold shrink-0 whitespace-nowrap">
+            <Clock className="w-4 h-4" />
+            <span>{t(lang, 'অনুমোদনের অপেক্ষায়', 'Pending Approval')}</span>
+          </div>
         </section>
       )}
 

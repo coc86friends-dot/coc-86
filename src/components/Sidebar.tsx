@@ -21,6 +21,7 @@ import {
   UserCircle2,
   LogOut,
   LogIn,
+  Lock,
 } from 'lucide-react';
 import { CreativeCategory, Language, PageId } from '../types';
 import { t } from '../utils/translations';
@@ -33,6 +34,7 @@ interface SidebarProps {
   activeCreativeTab: CreativeCategory;
   isAdmin: boolean;
   isSignedIn: boolean;
+  isPending?: boolean;
   isOpenMobile: boolean;
   isCollapsed: boolean;
   unreadNotices: number;
@@ -54,6 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeCreativeTab,
   isAdmin,
   isSignedIn,
+  isPending = false,
   isOpenMobile,
   isCollapsed,
   unreadNotices,
@@ -69,12 +72,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [creativeOpen, setCreativeOpen] = useState(true);
 
-  const navItemClass = (active: boolean) =>
-    `w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left text-[15px] font-medium transition-colors cursor-pointer ${
-      active
-        ? 'bg-[#116530] text-white shadow-sm'
-        : 'text-slate-700 hover:bg-[#116530]/8 hover:text-[#116530]'
+  const navItemClass = (active: boolean, locked = false) =>
+    `w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left text-[15px] font-medium transition-colors ${
+      locked
+        ? 'text-slate-400 bg-slate-50/70 cursor-not-allowed opacity-75'
+        : active
+        ? 'bg-[#116530] text-white shadow-sm cursor-pointer'
+        : 'text-slate-700 hover:bg-[#116530]/8 hover:text-[#116530] cursor-pointer'
     }`;
+
+  const lockedTitle = (label: string) =>
+    isPending
+      ? `${label} — ${t(lang, 'অ্যাডমিন অনুমোদনের পর উন্মুক্ত হবে', 'Unlocks after Admin approval')}`
+      : label;
 
   const creativeCategories: {
     id: CreativeCategory;
@@ -102,7 +112,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
   ];
 
+  const isRestrictedPage = (page: PageId) =>
+    page !== 'home' && page !== 'history' && page !== 'logo';
+
   const handleSelect = (page: PageId, tab?: CreativeCategory) => {
+    if (isPending && isRestrictedPage(page)) return;
     onNavigate(page, tab);
     onCloseMobile();
   };
@@ -171,45 +185,81 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         <button
+          type="button"
+          disabled={isPending}
+          aria-disabled={isPending}
           onClick={() => handleSelect('directory')}
-          className={navItemClass(activePage === 'directory')}
-          title={t(lang, 'বন্ধুদের লিস্ট', 'Friends Directory')}
+          className={navItemClass(activePage === 'directory', isPending)}
+          title={lockedTitle(t(lang, 'বন্ধুদের লিস্ট', 'Friends Directory'))}
         >
           <Users className="w-5 h-5 shrink-0" />
-          {!isCollapsed && <span className="truncate">{t(lang, 'বন্ধুদের লিস্ট', 'Friends Directory')}</span>}
+          {!isCollapsed && (
+            <>
+              <span className="flex-1 truncate">{t(lang, 'বন্ধুদের লিস্ট', 'Friends Directory')}</span>
+              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+            </>
+          )}
         </button>
 
         <button
+          type="button"
+          disabled={isPending}
+          aria-disabled={isPending}
           onClick={() => handleSelect('memorial')}
-          className={navItemClass(activePage === 'memorial')}
-          title={t(lang, 'হারিয়ে যাওয়া বন্ধু', 'In Loving Memory')}
+          className={navItemClass(activePage === 'memorial', isPending)}
+          title={lockedTitle(t(lang, 'হারিয়ে যাওয়া বন্ধু', 'In Loving Memory'))}
         >
           <HeartHandshake className="w-5 h-5 shrink-0" />
-          {!isCollapsed && <span className="truncate">{t(lang, 'হারিয়ে যাওয়া বন্ধু', 'In Loving Memory')}</span>}
+          {!isCollapsed && (
+            <>
+              <span className="flex-1 truncate">{t(lang, 'হারিয়ে যাওয়া বন্ধু', 'In Loving Memory')}</span>
+              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+            </>
+          )}
         </button>
 
         <button
+          type="button"
+          disabled={isPending}
+          aria-disabled={isPending}
           onClick={() => handleSelect('photos')}
-          className={navItemClass(activePage === 'photos')}
-          title={t(lang, 'ফটো গ্যালারি', 'Photo Gallery')}
+          className={navItemClass(activePage === 'photos', isPending)}
+          title={lockedTitle(t(lang, 'ফটো গ্যালারি', 'Photo Gallery'))}
         >
           <ImageIcon className="w-5 h-5 shrink-0" />
-          {!isCollapsed && <span className="truncate">{t(lang, 'ফটো গ্যালারি', 'Photo Gallery')}</span>}
+          {!isCollapsed && (
+            <>
+              <span className="flex-1 truncate">{t(lang, 'ফটো গ্যালারি', 'Photo Gallery')}</span>
+              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+            </>
+          )}
         </button>
 
         <button
+          type="button"
+          disabled={isPending}
+          aria-disabled={isPending}
           onClick={() => handleSelect('videos')}
-          className={navItemClass(activePage === 'videos')}
-          title={t(lang, 'ভিডিও গ্যালারি', 'Video Gallery')}
+          className={navItemClass(activePage === 'videos', isPending)}
+          title={lockedTitle(t(lang, 'ভিডিও গ্যালারি', 'Video Gallery'))}
         >
           <Video className="w-5 h-5 shrink-0" />
-          {!isCollapsed && <span className="truncate">{t(lang, 'ভিডিও গ্যালারি', 'Video Gallery')}</span>}
+          {!isCollapsed && (
+            <>
+              <span className="flex-1 truncate">{t(lang, 'ভিডিও গ্যালারি', 'Video Gallery')}</span>
+              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+            </>
+          )}
         </button>
 
         {/* Expandable Creative Works Submenu */}
         <div>
           <button
+            type="button"
+            disabled={isPending}
+            aria-disabled={isPending}
             onClick={() => {
+              if (isPending) return;
               if (isCollapsed) {
                 handleSelect('creative', activeCreativeTab);
               } else {
@@ -219,14 +269,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }
               }
             }}
-            className={navItemClass(activePage === 'creative')}
-            title={t(lang, 'বন্ধুদের সৃজনশীল কাজ', 'Creative Works')}
+            className={navItemClass(activePage === 'creative', isPending)}
+            title={lockedTitle(t(lang, 'বন্ধুদের সৃজনশীল কাজ', 'Creative Works'))}
           >
             <Sparkles className="w-5 h-5 shrink-0" />
             {!isCollapsed && (
               <>
                 <span className="flex-1 truncate">{t(lang, 'বন্ধুদের সৃজনশীল কাজ', 'Creative Works')}</span>
-                {creativeOpen ? (
+                {isPending ? (
+                  <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                ) : creativeOpen ? (
                   <ChevronDown className="w-4 h-4 shrink-0 opacity-75" />
                 ) : (
                   <ChevronRight className="w-4 h-4 shrink-0 opacity-75" />
@@ -235,7 +287,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
           </button>
 
-          {!isCollapsed && creativeOpen && (
+          {!isCollapsed && !isPending && creativeOpen && (
             <div className="mt-1 ml-5 pl-3 border-l border-slate-200 space-y-1">
               {creativeCategories.map((cat) => {
                 const isSubActive = activePage === 'creative' && activeCreativeTab === cat.id;
@@ -260,12 +312,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Personal Dashboard / Edit Profile */}
         <button
+          type="button"
+          disabled={isPending}
+          aria-disabled={isPending}
           onClick={() => handleSelect('profile')}
-          className={navItemClass(activePage === 'profile')}
-          title={t(lang, 'আমার প্রোফাইল', 'My Profile')}
+          className={navItemClass(activePage === 'profile', isPending)}
+          title={lockedTitle(t(lang, 'আমার প্রোফাইল', 'My Profile'))}
         >
           <UserCircle2 className="w-5 h-5 shrink-0" />
-          {!isCollapsed && <span className="truncate">{t(lang, 'আমার প্রোফাইল', 'My Profile')}</span>}
+          {!isCollapsed && (
+            <>
+              <span className="flex-1 truncate">{t(lang, 'আমার প্রোফাইল', 'My Profile')}</span>
+              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+            </>
+          )}
         </button>
 
         {/* Admin Panel (visible ONLY to Admin & Assistant Admins) */}

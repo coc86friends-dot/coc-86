@@ -313,6 +313,9 @@ function MainApp() {
 
   // Strict access control — unlocked only for approved members & admins
   const effectiveCanViewPrivate = realIsAdmin || realIsApproved;
+  const isPendingApproval = !!user && !effectiveCanViewPrivate;
+  const isPendingAllowedPage = (page: PageId) =>
+    page === 'home' || page === 'history' || page === 'logo';
   const effectiveIsAdmin = realIsAdmin;
 
   const mapAuthError = (err: unknown): string => {
@@ -456,8 +459,25 @@ function MainApp() {
     showToast(t(lang, 'লগআউট সম্পন্ন হয়েছে।', 'Signed out.'));
   };
 
+  // Keep Pending (unapproved) signed-in users strictly on allowed pages
+  useEffect(() => {
+    if (isPendingApproval && !isPendingAllowedPage(activePage)) {
+      setActivePage('home');
+    }
+  }, [isPendingApproval, activePage]);
+
   // Navigation handler
   const handleNavigate = (page: PageId, creativeTab?: CreativeCategory) => {
+    if (isPendingApproval && !isPendingAllowedPage(page)) {
+      showToast(
+        t(
+          lang,
+          'অ্যাডমিন অনুমোদনের পর এই বিভাগটি উন্মুক্ত হবে।',
+          'This section will unlock after Admin approval.'
+        )
+      );
+      return;
+    }
     setActivePage(page);
     if (creativeTab) setActiveCreativeTab(creativeTab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -983,6 +1003,7 @@ function MainApp() {
         activeCreativeTab={activeCreativeTab}
         isAdmin={effectiveIsAdmin}
         isSignedIn={!!user}
+        isPending={isPendingApproval}
         isOpenMobile={sidebarOpenMobile}
         isCollapsed={sidebarCollapsed}
         unreadNotices={unreadNotices}
@@ -1091,7 +1112,7 @@ function MainApp() {
             />
           )}
 
-          {activePage === 'directory' && (
+          {activePage === 'directory' && !isPendingApproval && (
             <DirectoryPage
               lang={lang}
               members={members}
@@ -1103,7 +1124,7 @@ function MainApp() {
             />
           )}
 
-          {activePage === 'memorial' && (
+          {activePage === 'memorial' && !isPendingApproval && (
             <MemorialPage
               lang={lang}
               friends={departedFriends}
@@ -1113,7 +1134,7 @@ function MainApp() {
             />
           )}
 
-          {activePage === 'photos' && (
+          {activePage === 'photos' && !isPendingApproval && (
             <PhotoGalleryPage
               lang={lang}
               albums={photoAlbums}
@@ -1127,7 +1148,7 @@ function MainApp() {
             />
           )}
 
-          {activePage === 'videos' && (
+          {activePage === 'videos' && !isPendingApproval && (
             <VideoGalleryPage
               lang={lang}
               videos={videoItems}
@@ -1141,7 +1162,7 @@ function MainApp() {
             />
           )}
 
-          {activePage === 'creative' && (
+          {activePage === 'creative' && !isPendingApproval && (
             <CreativeWorksPage
               lang={lang}
               works={creativeWorks}
@@ -1153,7 +1174,7 @@ function MainApp() {
             />
           )}
 
-          {activePage === 'register' && (
+          {activePage === 'register' && !isPendingApproval && (
             <RegisterPage
               lang={lang}
               defaultEmail={user?.email || ''}
@@ -1164,7 +1185,7 @@ function MainApp() {
             />
           )}
 
-          {activePage === 'profile' && (
+          {activePage === 'profile' && !isPendingApproval && (
             <ProfilePage
               lang={lang}
               profile={activeProfile}
