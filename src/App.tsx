@@ -459,23 +459,28 @@ function MainApp() {
     showToast(t(lang, 'লগআউট সম্পন্ন হয়েছে।', 'Signed out.'));
   };
 
-  // Keep Pending (unapproved) signed-in users strictly on allowed pages
+  const showPendingAlert = () => {
+    showToast(
+      t(
+        lang,
+        'অনুমোদনের জন্য অপেক্ষা করুন। অ্যাডমিন অনুমোদন করলে আপনি ফুল এক্সেস পাবেন।',
+        'Please wait for Admin approval. You will get full access once approved.'
+      )
+    );
+  };
+
+  // Keep Pending (unapproved) signed-in users strictly on allowed pages and lock drawer
   useEffect(() => {
-    if (isPendingApproval && !isPendingAllowedPage(activePage)) {
-      setActivePage('home');
+    if (isPendingApproval) {
+      if (sidebarOpenMobile) setSidebarOpenMobile(false);
+      if (!isPendingAllowedPage(activePage)) setActivePage('home');
     }
-  }, [isPendingApproval, activePage]);
+  }, [isPendingApproval, activePage, sidebarOpenMobile]);
 
   // Navigation handler
   const handleNavigate = (page: PageId, creativeTab?: CreativeCategory) => {
     if (isPendingApproval && !isPendingAllowedPage(page)) {
-      showToast(
-        t(
-          lang,
-          'অ্যাডমিন অনুমোদনের পর এই বিভাগটি উন্মুক্ত হবে।',
-          'This section will unlock after Admin approval.'
-        )
-      );
+      showPendingAlert();
       return;
     }
     setActivePage(page);
@@ -996,27 +1001,29 @@ function MainApp() {
 
   return (
     <div className={`min-h-screen flex bg-[#F8FAFC] ${lang === 'bn' ? 'lang-bn' : ''}`}>
-      <Sidebar
-        lang={lang}
-        logoUrl={siteConfig.logoUrl}
-        activePage={activePage}
-        activeCreativeTab={activeCreativeTab}
-        isAdmin={effectiveIsAdmin}
-        isSignedIn={!!user}
-        isPending={isPendingApproval}
-        isOpenMobile={sidebarOpenMobile}
-        isCollapsed={sidebarCollapsed}
-        unreadNotices={unreadNotices}
-        notificationsEnabled={notificationsEnabled}
-        onNavigate={handleNavigate}
-        onChangeLang={setLang}
-        onCloseMobile={() => setSidebarOpenMobile(false)}
-        onInstallClick={handleInstallClick}
-        onEnableNotifications={handleEnableNotifications}
-        onClearCache={handleClearCache}
-        onSignIn={handleGoToLogin}
-        onSignOut={handleSignOut}
-      />
+      {!isPendingApproval && (
+        <Sidebar
+          lang={lang}
+          logoUrl={siteConfig.logoUrl}
+          activePage={activePage}
+          activeCreativeTab={activeCreativeTab}
+          isAdmin={effectiveIsAdmin}
+          isSignedIn={!!user}
+          isPending={isPendingApproval}
+          isOpenMobile={sidebarOpenMobile}
+          isCollapsed={sidebarCollapsed}
+          unreadNotices={unreadNotices}
+          notificationsEnabled={notificationsEnabled}
+          onNavigate={handleNavigate}
+          onChangeLang={setLang}
+          onCloseMobile={() => setSidebarOpenMobile(false)}
+          onInstallClick={handleInstallClick}
+          onEnableNotifications={handleEnableNotifications}
+          onClearCache={handleClearCache}
+          onSignIn={handleGoToLogin}
+          onSignOut={handleSignOut}
+        />
+      )}
 
       {/* Right Main Area */}
       <div className="flex-1 min-w-0 flex flex-col">
@@ -1025,18 +1032,42 @@ function MainApp() {
           {/* Left: Hamburger + Circular COC 86 Logo + Title */}
           <div className="flex items-center gap-3 min-w-0">
             <button
-              onClick={() => setSidebarOpenMobile(true)}
-              className="lg:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+              type="button"
+              onClick={() => {
+                if (isPendingApproval) {
+                  showPendingAlert();
+                  return;
+                }
+                setSidebarOpenMobile(true);
+              }}
+              className={`lg:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer ${
+                isPendingApproval ? 'opacity-60' : ''
+              }`}
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
             <button
-              onClick={() => setSidebarCollapsed((c) => !c)}
-              className="hidden lg:inline-flex p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
-              aria-label="Collapse sidebar"
+              type="button"
+              onClick={() => {
+                if (isPendingApproval) {
+                  showPendingAlert();
+                  return;
+                }
+                setSidebarCollapsed((c) => !c);
+              }}
+              className={`hidden lg:inline-flex p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer ${
+                isPendingApproval ? 'opacity-60' : ''
+              }`}
+              aria-label={isPendingApproval ? 'Open menu' : 'Collapse sidebar'}
             >
-              {sidebarCollapsed ? <PanelLeftOpen className="w-5 h-5" /> : <PanelLeftClose className="w-5 h-5" />}
+              {isPendingApproval ? (
+                <Menu className="w-5 h-5" />
+              ) : sidebarCollapsed ? (
+                <PanelLeftOpen className="w-5 h-5" />
+              ) : (
+                <PanelLeftClose className="w-5 h-5" />
+              )}
             </button>
             <button
               onClick={() => handleNavigate('home')}
@@ -1091,6 +1122,7 @@ function MainApp() {
               onGoogleSignIn={handleSignIn}
               onPasswordReset={handlePasswordReset}
               onEmailRegister={handleEmailRegister}
+              onSignOut={handleSignOut}
             />
           )}
 
@@ -1257,9 +1289,13 @@ function MainApp() {
 
       {/* Toast Feedback */}
       {toast && (
-        <div className="fixed top-20 right-4 z-50 flex items-center gap-2 rounded-xl bg-[#0B4120] text-white px-4 py-3 text-sm font-medium shadow-xl border border-[#D95D24]/40">
-          <CheckCircle2 className="w-4 h-4 text-[#F4A261] shrink-0" />
-          <span>{toast}</span>
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed top-20 left-4 right-4 sm:left-auto sm:right-4 sm:max-w-md z-50 flex items-start gap-2.5 rounded-xl bg-[#0F294A] text-white px-4 py-3.5 text-sm sm:text-[15px] leading-snug font-medium shadow-xl border border-[#D97706]/60"
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#FBBF24] shrink-0 mt-0.5" />
+          <span className="flex-1">{toast}</span>
         </div>
       )}
     </div>

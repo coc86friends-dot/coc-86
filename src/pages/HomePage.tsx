@@ -9,6 +9,7 @@ import {
   Users,
   UserCircle2,
   Clock,
+  LogOut,
 } from 'lucide-react';
 import { Language, NoticeItem, PageId, SiteConfig } from '../types';
 import { HERITAGE_IMAGES } from '../data/seedData';
@@ -33,6 +34,7 @@ interface HomePageProps {
   onGoogleSignIn: () => Promise<void>;
   onPasswordReset: (email: string) => Promise<void>;
   onEmailRegister: (payload: EmailRegisterPayload) => Promise<void>;
+  onSignOut?: () => void;
 }
 
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -59,6 +61,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onGoogleSignIn,
   onPasswordReset,
   onEmailRegister,
+  onSignOut,
 }) => {
   const canViewDashboard = isSignedIn && (isApproved || isAdmin);
   const sortedNotices = [...notices].sort((a, b) => Number(b.pinned) - Number(a.pinned));
@@ -191,9 +194,21 @@ export const HomePage: React.FC<HomePageProps> = ({
               </p>
             </div>
           </div>
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[#B84919] text-sm font-semibold shrink-0 whitespace-nowrap">
-            <Clock className="w-4 h-4" />
-            <span>{t(lang, 'অনুমোদনের অপেক্ষায়', 'Pending Approval')}</span>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[#B84919] text-sm font-semibold whitespace-nowrap">
+              <Clock className="w-4 h-4" />
+              <span>{t(lang, 'অনুমোদনের অপেক্ষায়', 'Pending Approval')}</span>
+            </div>
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="w-4 h-4 text-[#7A1C24]" />
+                <span>{t(lang, 'লগআউট', 'Logout')}</span>
+              </button>
+            )}
           </div>
         </section>
       )}
