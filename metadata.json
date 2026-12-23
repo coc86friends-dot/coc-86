@@ -1,0 +1,6 @@
+{
+  "name": "COC 86 — Club of Ctg Collegiate 86",
+  "description": "Official bilingual Alumni Web Application (PWA) for the SSC 1986 batch of Chattogram Collegiate School, featuring member directory, tributes, Google Drive galleries, creative works showcase, and admin management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

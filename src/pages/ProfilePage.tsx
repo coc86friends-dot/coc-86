@@ -1,0 +1,507 @@
+import React, { useState } from 'react';
+import {
+  Pencil,
+  Save,
+  X,
+  Phone,
+  MessageCircle,
+  Mail,
+  MapPin,
+  Droplets,
+  Briefcase,
+  ShieldCheck,
+  Users,
+  Camera,
+  UserPlus,
+} from 'lucide-react';
+import { BloodGroup, Language, MemberProfile, ProfessionKey } from '../types';
+import {
+  BLOOD_GROUPS,
+  formatWhatsAppLink,
+  getInitials,
+  getProfessionLabel,
+  isValidSafeUrl,
+  PROFESSION_OPTIONS,
+  t,
+} from '../utils/translations';
+
+interface ProfilePageProps {
+  lang: Language;
+  profile: MemberProfile | null;
+  onUpdateProfile: (
+    updated: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
+  ) => Promise<void>;
+  onOpenRegister: () => void;
+}
+
+export const ProfilePage: React.FC<ProfilePageProps> = ({
+  lang,
+  profile,
+  onUpdateProfile,
+  onOpenRegister,
+}) => {
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState(false);
+
+  const [fullNameBn, setFullNameBn] = useState(profile?.fullNameBn || '');
+  const [fullNameEn, setFullNameEn] = useState(profile?.fullNameEn || '');
+  const [nickname, setNickname] = useState(profile?.nickname || '');
+  const [whatsapp, setWhatsapp] = useState(profile?.whatsapp || '');
+  const [email, setEmail] = useState(profile?.email || '');
+  const [bloodGroup, setBloodGroup] = useState<BloodGroup>(profile?.bloodGroup || 'O+');
+  const [currentDistrict, setCurrentDistrict] = useState(profile?.currentDistrict || '');
+  const [currentCountry, setCurrentCountry] = useState(profile?.currentCountry || 'Bangladesh');
+  const [permanentDistrict, setPermanentDistrict] = useState(profile?.permanentDistrict || 'Chattogram');
+  const [permanentCountry, setPermanentCountry] = useState(profile?.permanentCountry || 'Bangladesh');
+  const [profession, setProfession] = useState<ProfessionKey>(profile?.profession || 'Service Holder');
+  const [designation, setDesignation] = useState(profile?.designation || '');
+  const [spouseName, setSpouseName] = useState(profile?.spouseName || '');
+  const [sonName, setSonName] = useState(profile?.sonName || '');
+  const [daughterName, setDaughterName] = useState(profile?.daughterName || '');
+  const [photoUrl, setPhotoUrl] = useState(profile?.photoUrl || '');
+
+  const startEdit = () => {
+    if (!profile) return;
+    setFullNameBn(profile.fullNameBn);
+    setFullNameEn(profile.fullNameEn);
+    setNickname(profile.nickname);
+    setWhatsapp(profile.whatsapp);
+    setEmail(profile.email);
+    setBloodGroup(profile.bloodGroup);
+    setCurrentDistrict(profile.currentDistrict);
+    setCurrentCountry(profile.currentCountry);
+    setPermanentDistrict(profile.permanentDistrict);
+    setPermanentCountry(profile.permanentCountry);
+    setProfession(profile.profession);
+    setDesignation(profile.designation || '');
+    setSpouseName(profile.spouseName || '');
+    setSonName(profile.sonName || '');
+    setDaughterName(profile.daughterName || '');
+    setPhotoUrl(profile.photoUrl || '');
+    setSavedMsg(false);
+    setEditing(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onUpdateProfile({
+        fullNameBn: fullNameBn.trim(),
+        fullNameEn: fullNameEn.trim(),
+        nickname: nickname.trim(),
+        whatsapp: whatsapp.trim(),
+        email: email.trim(),
+        bloodGroup,
+        currentDistrict: currentDistrict.trim(),
+        currentCountry: currentCountry.trim(),
+        permanentDistrict: permanentDistrict.trim(),
+        permanentCountry: permanentCountry.trim(),
+        profession,
+        designation: designation.trim(),
+        spouseName: spouseName.trim(),
+        sonName: sonName.trim(),
+        daughterName: daughterName.trim(),
+        photoUrl: photoUrl.trim(),
+      });
+      setEditing(false);
+      setSavedMsg(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!profile) {
+    return (
+      <div className="max-w-2xl mx-auto my-8 bg-white border border-slate-200 rounded-2xl p-8 md:p-10 text-center space-y-4">
+        <Users className="w-12 h-12 text-[#116530] mx-auto" />
+        <h2 className="font-display text-2xl font-bold text-[#0F172A]">
+          {t(lang, 'এখনো কোনো প্রোফাইল তৈরি হয়নি', 'No Member Profile Yet')}
+        </h2>
+        <p className="text-base text-slate-600 max-w-md mx-auto">
+          {t(
+            lang,
+            'মাত্র ১ মিনিটে আবশ্যিক তথ্য দিয়ে নিবন্ধন সম্পন্ন করুন। পরে এখানে এসে ছবি, পদবী ও পারিবারিক তথ্য যুক্ত করতে পারবেন।',
+            'Complete quick registration with only required fields first. Afterwards you can manage your photo, designation, and family details here.'
+          )}
+        </p>
+        <button
+          onClick={onOpenRegister}
+          className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-base font-semibold cursor-pointer"
+        >
+          <UserPlus className="w-5 h-5" />
+          {t(lang, 'সদস্য নিবন্ধন করুন', 'Register Now')}
+        </button>
+      </div>
+    );
+  }
+
+  const avatarSrc =
+    profile.photoUrl && (profile.photoUrl.startsWith('https://') || isValidSafeUrl(profile.photoUrl))
+      ? profile.photoUrl
+      : null;
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-8 pb-16">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-5">
+        <div>
+          <p className="text-sm font-semibold text-[#D95D24]">
+            {t(lang, 'ব্যক্তিগত সদস্য ড্যাশবোর্ড', 'Personal Member Dashboard')}
+          </p>
+          <h1 className="mt-1 font-display text-3xl md:text-4xl font-bold text-[#0F172A]">
+            {t(lang, 'আমার প্রোফাইল', 'My Profile')}
+          </h1>
+        </div>
+
+        {!editing && (
+          <button
+            onClick={startEdit}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold transition-colors cursor-pointer shrink-0"
+          >
+            <Pencil className="w-4 h-4" />
+            {t(lang, 'প্রোফাইল এডিট করুন', 'Edit Profile')}
+          </button>
+        )}
+      </div>
+
+      {savedMsg && (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-[#116530] text-sm font-medium">
+          {t(lang, 'আপনার প্রোফাইল সফলভাবে হালনাগাদ হয়েছে।', 'Your profile has been updated.')}
+        </div>
+      )}
+
+      {editing ? (
+        <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-2xl p-6 md:p-8 space-y-8">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+            <h2 className="font-display text-2xl font-bold text-[#116530]">
+              {t(lang, 'প্রোফাইল এডিট করুন (Edit Profile)', 'Edit Profile')}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              aria-label="Cancel editing"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Section 1: Core Info */}
+          <div className="space-y-4">
+            <h3 className="text-base font-semibold text-[#7A1C24]">
+              {t(lang, 'প্রাথমিক ও আবশ্যিক তথ্য', 'Core Registration Information')}
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">পুরো নাম (বাংলায়) *</label>
+                <input required value={fullNameBn} onChange={(e) => setFullNameBn(e.target.value)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base focus:outline-none focus:ring-2 focus:ring-[#116530]" />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">Full Name (English) *</label>
+                <input required value={fullNameEn} onChange={(e) => setFullNameEn(e.target.value)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base focus:outline-none focus:ring-2 focus:ring-[#116530]" />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'ডাকনাম / Nickname *', 'Nickname *')}</label>
+                <input required value={nickname} onChange={(e) => setNickname(e.target.value)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base" />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'রক্তের গ্রুপ *', 'Blood Group *')}</label>
+                <select required value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value as BloodGroup)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-base">
+                  {BLOOD_GROUPS.map((bg) => (
+                    <option key={bg} value={bg}>{bg}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'হোয়াটসঅ্যাপ নম্বর *', 'WhatsApp Number *')}</label>
+                <input required type="tel" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base tabular-nums" />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'ইমেইল *', 'Email *')}</label>
+                <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base" />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'বর্তমান জেলা/স্টেট *', 'Current District/State *')}</label>
+                <input required value={currentDistrict} onChange={(e) => setCurrentDistrict(e.target.value)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base" />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'বর্তমান দেশ *', 'Current Country *')}</label>
+                <input required value={currentCountry} onChange={(e) => setCurrentCountry(e.target.value)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base" />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'স্থায়ী জেলা/স্টেট *', 'Permanent District/State *')}</label>
+                <input required value={permanentDistrict} onChange={(e) => setPermanentDistrict(e.target.value)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base" />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'স্থায়ী দেশ *', 'Permanent Country *')}</label>
+                <input required value={permanentCountry} onChange={(e) => setPermanentCountry(e.target.value)} className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base" />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'পেশা *', 'Profession *')}</label>
+                <select required value={profession} onChange={(e) => setProfession(e.target.value as ProfessionKey)} className="w-full md:w-1/2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-base">
+                  {PROFESSION_OPTIONS.map((p) => (
+                    <option key={p.value} value={p.value}>{p.bn} ({p.en})</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Extended Optional Profile Details */}
+          <div className="pt-6 border-t border-slate-200 space-y-5">
+            <h3 className="text-base font-semibold text-[#7A1C24]">
+              {t(lang, 'অতিরিক্ত তথ্য (ছবি, পদবী ও পরিবার — ঐচ্ছিক)', 'Extended Details (Photo, Designation & Family — Optional)')}
+            </h3>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="md:col-span-2">
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                  <Camera className="w-4 h-4 text-[#116530]" />
+                  {t(lang, 'প্রোফাইল ছবির লিংক (Profile Photo URL)', 'Profile Photo URL')}
+                </label>
+                <input
+                  type="url"
+                  value={photoUrl}
+                  onChange={(e) => setPhotoUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                  {t(lang, 'পদবী / প্রতিষ্ঠান (Designation)', 'Designation / Organization')}
+                </label>
+                <input
+                  type="text"
+                  value={designation}
+                  onChange={(e) => setDesignation(e.target.value)}
+                  placeholder={t(lang, 'যেমন: অধ্যাপক, পরিচালক...', 'e.g. Professor, Director...')}
+                  className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                  {t(lang, 'স্ত্রীর নাম (Spouse’s Name)', "Spouse's Name")}
+                </label>
+                <input
+                  type="text"
+                  value={spouseName}
+                  onChange={(e) => setSpouseName(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                  {t(lang, 'ছেলের নাম (Son’s Name)', "Son's Name")}
+                </label>
+                <input
+                  type="text"
+                  value={sonName}
+                  onChange={(e) => setSonName(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                  {t(lang, 'মেয়ের নাম (Daughter’s Name)', "Daughter's Name")}
+                </label>
+                <input
+                  type="text"
+                  value={daughterName}
+                  onChange={(e) => setDaughterName(e.target.value)}
+                  className="w-full md:w-1/2 px-4 py-2.5 rounded-lg border border-slate-300 text-base"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="px-5 py-2.5 rounded-full border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 cursor-pointer"
+            >
+              {t(lang, 'বাতিল', 'Cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? t(lang, 'সংরক্ষণ হচ্ছে...', 'Saving...') : t(lang, 'পরিবর্তন সংরক্ষণ করুন', 'Save Profile')}
+            </button>
+          </div>
+        </form>
+      ) : (
+        /* Member Dashboard Summary Card */
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="bg-[#0B4120] text-white p-7 md:p-8 flex flex-col sm:flex-row sm:items-center gap-5">
+            {avatarSrc ? (
+              <img
+                src={avatarSrc}
+                alt={profile.fullNameEn}
+                referrerPolicy="no-referrer"
+                className="w-24 h-24 rounded-full object-cover border-4 border-[#D95D24] bg-white shrink-0"
+              />
+            ) : (
+              <div className="w-24 h-24 rounded-full bg-[#116530] border-4 border-[#D95D24] text-[#FFE2CC] font-display text-3xl font-bold flex items-center justify-center shrink-0">
+                {getInitials(profile.fullNameEn)}
+              </div>
+            )}
+
+            <div className="flex-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#F4A261] font-medium">
+                <span>
+                  {profile.approvalStatus === 'approved'
+                    ? t(lang, 'অনুমোদিত সদস্য', 'Approved Member')
+                    : t(lang, 'অনুমোদনের অপেক্ষায়', 'Pending Approval')}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {profile.role === 'super_admin'
+                    ? t(lang, 'সুপার অ্যাডমিন', 'Super Admin')
+                    : profile.role === 'assistant_admin'
+                      ? t(lang, 'সহকারী অ্যাডমিন', 'Assistant Admin')
+                      : t(lang, 'সদস্য', 'Member')}
+                </span>
+              </div>
+              <h2 className="mt-1 font-display text-2xl md:text-3xl font-bold">
+                {lang === 'bn' ? profile.fullNameBn : profile.fullNameEn}
+              </h2>
+              <p className="text-base text-slate-200">
+                {lang === 'bn' ? profile.fullNameEn : profile.fullNameBn} · {t(lang, 'ডাকনাম:', 'Nickname:')} {profile.nickname}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-7 md:p-8 space-y-6">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 text-base">
+              <div>
+                <dt className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                  <Droplets className="w-3.5 h-3.5 text-[#7A1C24]" />
+                  {t(lang, 'রক্তের গ্রুপ', 'Blood Group')}
+                </dt>
+                <dd className="mt-1 font-bold text-[#7A1C24] tabular-nums">{profile.bloodGroup}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                  <Briefcase className="w-3.5 h-3.5 text-[#116530]" />
+                  {t(lang, 'পেশা', 'Profession')}
+                </dt>
+                <dd className="mt-1 text-slate-900 font-medium">
+                  {getProfessionLabel(profile.profession, lang)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5 text-[#116530]" />
+                  {t(lang, 'হোয়াটসঅ্যাপ / ফোন', 'WhatsApp / Phone')}
+                </dt>
+                <dd className="mt-1 text-slate-900 tabular-nums">{profile.whatsapp}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-[#116530]" />
+                  {t(lang, 'ইমেইল', 'Email')}
+                </dt>
+                <dd className="mt-1 text-slate-900 break-all">{profile.email}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#D95D24]" />
+                  {t(lang, 'বর্তমান ঠিকানা', 'Current Location')}
+                </dt>
+                <dd className="mt-1 text-slate-900">{profile.currentDistrict}, {profile.currentCountry}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#116530]" />
+                  {t(lang, 'স্থায়ী ঠিকানা', 'Permanent Location')}
+                </dt>
+                <dd className="mt-1 text-slate-900">{profile.permanentDistrict}, {profile.permanentCountry}</dd>
+              </div>
+            </dl>
+
+            <div className="pt-6 border-t border-slate-200">
+              <div className="flex items-center justify-between gap-4 mb-4">
+                <h3 className="text-base font-semibold text-[#116530]">
+                  {t(lang, 'পদবী ও পারিবারিক তথ্য', 'Designation & Family Details')}
+                </h3>
+                <button
+                  onClick={startEdit}
+                  className="text-sm font-semibold text-[#D95D24] hover:underline cursor-pointer"
+                >
+                  {t(lang, 'তথ্য যোগ / পরিবর্তন করুন', 'Add / Update Details')}
+                </button>
+              </div>
+
+              {profile.designation || profile.spouseName || profile.sonName || profile.daughterName ? (
+                <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 text-sm">
+                  {profile.designation && (
+                    <div className="sm:col-span-2 lg:col-span-4">
+                      <dt className="text-slate-500">{t(lang, 'পদবী / প্রতিষ্ঠান', 'Designation')}</dt>
+                      <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.designation}</dd>
+                    </div>
+                  )}
+                  {profile.spouseName && (
+                    <div>
+                      <dt className="text-slate-500">{t(lang, 'স্ত্রীর নাম', 'Spouse')}</dt>
+                      <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.spouseName}</dd>
+                    </div>
+                  )}
+                  {profile.sonName && (
+                    <div>
+                      <dt className="text-slate-500">{t(lang, 'ছেলের নাম', 'Son')}</dt>
+                      <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.sonName}</dd>
+                    </div>
+                  )}
+                  {profile.daughterName && (
+                    <div>
+                      <dt className="text-slate-500">{t(lang, 'মেয়ের নাম', 'Daughter')}</dt>
+                      <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.daughterName}</dd>
+                    </div>
+                  )}
+                </dl>
+              ) : (
+                <p className="text-sm text-slate-500">
+                  {t(
+                    lang,
+                    'এখনো কোনো অতিরিক্ত তথ্য যুক্ত করা হয়নি। প্রোফাইল এডিট করে পদবী, ছবি ও পারিবারিক তথ্য যুক্ত করতে পারেন।',
+                    'No extended details added yet. Click Edit Profile to add your Photo, Designation, and Family Info.'
+                  )}
+                </p>
+              )}
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 flex flex-wrap gap-3">
+              <a
+                href={formatWhatsAppLink(profile.whatsapp)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold"
+              >
+                <MessageCircle className="w-4 h-4" />
+                {t(lang, 'নিজের হোয়াটসঅ্যাপ লিংক', 'Test WhatsApp Link')}
+              </a>
+              <button
+                onClick={startEdit}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFF4ED] border border-[#FDBA8C] text-[#B84919] hover:bg-[#FFE9D9] text-sm font-semibold cursor-pointer"
+              >
+                <Pencil className="w-4 h-4" />
+                {t(lang, 'প্রোফাইল এডিট করুন', 'Edit Profile')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

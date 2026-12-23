@@ -1,0 +1,352 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core identity & validation primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'coc86friends@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapSuperAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrapSuperAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedMember() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/approvedMembers/$(request.auth.uid))
+      );
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // Validation Blueprints
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'historyTitleEn', 'historyTitleBn', 'historyBodyEn', 'historyBodyBn',
+          'logoTitleEn', 'logoTitleBn', 'logoBodyEn', 'logoBodyBn',
+          'facebookGroupUrl', 'whatsappGroupUrl', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.keys().hasOnly([
+          'logoUrl', 'historyTitleEn', 'historyTitleBn', 'historyBodyEn', 'historyBodyBn',
+          'timelineItems', 'logoTitleEn', 'logoTitleBn', 'logoBodyEn', 'logoBodyBn',
+          'facebookGroupUrl', 'whatsappGroupUrl', 'updatedAt', 'updatedBy'
+        ]) &&
+        isOptStr(data, 'logoUrl', 1000) &&
+        isStr(data.historyTitleEn, 1, 200) &&
+        isStr(data.historyTitleBn, 1, 200) &&
+        isStr(data.historyBodyEn, 1, 15000) &&
+        isStr(data.historyBodyBn, 1, 15000) &&
+        isStr(data.logoTitleEn, 1, 200) &&
+        isStr(data.logoTitleBn, 1, 200) &&
+        isStr(data.logoBodyEn, 1, 10000) &&
+        isStr(data.logoBodyBn, 1, 10000) &&
+        isStr(data.facebookGroupUrl, 0, 500) &&
+        isStr(data.whatsappGroupUrl, 0, 500) &&
+        (!('timelineItems' in data) || (data.timelineItems is list && data.timelineItems.size() <= 40)) &&
+        data.updatedAt == request.time &&
+        isStr(data.updatedBy, 1, 128);
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['role', 'email', 'grantedBy', 'grantedAt']) &&
+        data.keys().hasOnly(['role', 'email', 'fullNameEn', 'grantedBy', 'grantedAt']) &&
+        data.role in ['super_admin', 'assistant_admin'] &&
+        isStr(data.email, 3, 200) &&
+        isOptStr(data, 'fullNameEn', 150) &&
+        data.grantedBy == request.auth.uid &&
+        data.grantedAt == request.time;
+    }
+
+    function isValidApprovedGate(data) {
+      return data.keys().hasAll(['approvedAt', 'approvedBy']) &&
+        data.keys().hasOnly(['approvedAt', 'approvedBy', 'fullNameEn']) &&
+        data.approvedAt == request.time &&
+        data.approvedBy == request.auth.uid &&
+        isOptStr(data, 'fullNameEn', 150);
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'fullNameEn', 'fullNameBn', 'nickname', 'whatsapp', 'email',
+          'bloodGroup', 'currentDistrict', 'currentCountry',
+          'permanentDistrict', 'permanentCountry', 'profession',
+          'approvalStatus', 'role', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'fullNameEn', 'fullNameBn', 'nickname', 'whatsapp', 'email',
+          'bloodGroup', 'currentDistrict', 'currentCountry',
+          'permanentDistrict', 'permanentCountry', 'profession',
+          'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
+          'approvalStatus', 'role', 'isSample', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isStr(data.fullNameEn, 2, 150) &&
+        isStr(data.fullNameBn, 2, 150) &&
+        isStr(data.nickname, 1, 80) &&
+        isStr(data.whatsapp, 6, 32) &&
+        isStr(data.email, 5, 200) &&
+        data.bloodGroup in ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'] &&
+        isStr(data.currentDistrict, 1, 100) &&
+        isStr(data.currentCountry, 1, 100) &&
+        isStr(data.permanentDistrict, 1, 100) &&
+        isStr(data.permanentCountry, 1, 100) &&
+        data.profession in ['Doctor', 'Engineer', 'Businessman', 'Service Holder', 'Entrepreneur', 'Teacher', 'Others'] &&
+        isOptStr(data, 'designation', 150) &&
+        isOptStr(data, 'spouseName', 150) &&
+        isOptStr(data, 'sonName', 150) &&
+        isOptStr(data, 'daughterName', 150) &&
+        isOptStr(data, 'photoUrl', 1000) &&
+        data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+        data.role in ['member', 'assistant_admin', 'super_admin'] &&
+        (!('isSample' in data) || data.isSample is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidNotice(data) {
+      return data.keys().hasAll(['titleEn', 'titleBn', 'bodyEn', 'bodyBn', 'category', 'dateLabel', 'pinned', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['titleEn', 'titleBn', 'bodyEn', 'bodyBn', 'category', 'dateLabel', 'pinned', 'authorUid', 'createdAt', 'updatedAt']) &&
+        isStr(data.titleEn, 1, 200) &&
+        isStr(data.titleBn, 1, 200) &&
+        isStr(data.bodyEn, 1, 5000) &&
+        isStr(data.bodyBn, 1, 5000) &&
+        data.category in ['reunion', 'welfare', 'general', 'memorial'] &&
+        isStr(data.dateLabel, 1, 60) &&
+        data.pinned is bool &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidDepartedFriend(data) {
+      return data.keys().hasAll(['fullNameEn', 'fullNameBn', 'passedYear', 'tributeEn', 'tributeBn', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['fullNameEn', 'fullNameBn', 'nickname', 'passedYear', 'tributeEn', 'tributeBn', 'section', 'lastLocation', 'authorUid', 'createdAt', 'updatedAt']) &&
+        isStr(data.fullNameEn, 2, 150) &&
+        isStr(data.fullNameBn, 2, 150) &&
+        isOptStr(data, 'nickname', 80) &&
+        isStr(data.passedYear, 1, 30) &&
+        isStr(data.tributeEn, 1, 4000) &&
+        isStr(data.tributeBn, 1, 4000) &&
+        isOptStr(data, 'section', 40) &&
+        isOptStr(data, 'lastLocation', 150) &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPhotoAlbum(data) {
+      return data.keys().hasAll(['titleEn', 'titleBn', 'year', 'driveUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['titleEn', 'titleBn', 'descriptionEn', 'descriptionBn', 'year', 'driveUrl', 'coverImage', 'photoCount', 'authorUid', 'createdAt', 'updatedAt']) &&
+        isStr(data.titleEn, 1, 200) &&
+        isStr(data.titleBn, 1, 200) &&
+        isOptStr(data, 'descriptionEn', 2000) &&
+        isOptStr(data, 'descriptionBn', 2000) &&
+        isStr(data.year, 1, 20) &&
+        isStr(data.driveUrl, 1, 1000) &&
+        isOptStr(data, 'coverImage', 1000) &&
+        (!('photoCount' in data) || (data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 10000)) &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidVideoItem(data) {
+      return data.keys().hasAll(['titleEn', 'titleBn', 'year', 'driveUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['titleEn', 'titleBn', 'descriptionEn', 'descriptionBn', 'year', 'duration', 'driveUrl', 'embedUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
+        isStr(data.titleEn, 1, 200) &&
+        isStr(data.titleBn, 1, 200) &&
+        isOptStr(data, 'descriptionEn', 2000) &&
+        isOptStr(data, 'descriptionBn', 2000) &&
+        isStr(data.year, 1, 20) &&
+        isOptStr(data, 'duration', 30) &&
+        isStr(data.driveUrl, 1, 1000) &&
+        isOptStr(data, 'embedUrl', 1000) &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCreativeWork(data) {
+      return data.keys().hasAll(['category', 'titleEn', 'titleBn', 'creatorNameEn', 'creatorNameBn', 'descriptionEn', 'descriptionBn', 'externalUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['category', 'titleEn', 'titleBn', 'creatorNameEn', 'creatorNameBn', 'descriptionEn', 'descriptionBn', 'externalUrl', 'releaseYear', 'platformLabel', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.category in ['app', 'book', 'channel'] &&
+        isStr(data.titleEn, 1, 200) &&
+        isStr(data.titleBn, 1, 200) &&
+        isStr(data.creatorNameEn, 1, 150) &&
+        isStr(data.creatorNameBn, 1, 150) &&
+        isStr(data.descriptionEn, 1, 3000) &&
+        isStr(data.descriptionBn, 1, 3000) &&
+        isStr(data.externalUrl, 1, 1000) &&
+        isOptStr(data, 'releaseYear', 20) &&
+        isOptStr(data, 'platformLabel', 120) &&
+        isValidId(data.authorUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    // Public institutional config (History, Logo Explanation, Social Links)
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow create, update: if isValidId(configId) && isValidSiteConfig(incoming()) && isAdmin() && incoming().updatedBy == request.auth.uid;
+      allow delete: if isValidId(configId) && isSuperAdmin();
+    }
+
+    // Trusted Admin Roster (Super Admin only for mutations)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isValidAdminRole(incoming()) && isSuperAdmin();
+      allow delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    // Trusted Approved Member Gate
+    match /approvedMembers/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isValidApprovedGate(incoming()) && isAdmin();
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // Protected Alumni Directory & Registrations (PII isolated)
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && (isAdmin() || isApprovedMember() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isApprovedMember() || isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
+
+      allow create: if isValidId(memberId) && isVerified() && isValidMember(incoming()) && (
+        (
+          incoming().ownerUid == request.auth.uid &&
+          incoming().approvalStatus == 'pending' &&
+          incoming().role == 'member' &&
+          incoming().createdAt == request.time
+        ) ||
+        (
+          isAdmin() &&
+          incoming().createdAt == request.time &&
+          (incoming().role == 'member' || isSuperAdmin())
+        )
+      );
+
+      allow update: if isValidId(memberId) && isVerified() && isValidMember(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt && (
+        (
+          isSuperAdmin()
+        ) ||
+        (
+          isAdmin() &&
+          incoming().role == existing().role &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullNameEn', 'fullNameBn', 'nickname', 'whatsapp', 'email',
+            'bloodGroup', 'currentDistrict', 'currentCountry',
+            'permanentDistrict', 'permanentCountry', 'profession',
+            'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
+            'approvalStatus', 'updatedAt'
+          ])
+        ) ||
+        (
+          existing().ownerUid == request.auth.uid &&
+          incoming().approvalStatus == existing().approvalStatus &&
+          incoming().role == existing().role &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullNameEn', 'fullNameBn', 'nickname', 'whatsapp', 'email',
+            'bloodGroup', 'currentDistrict', 'currentCountry',
+            'permanentDistrict', 'permanentCountry', 'profession',
+            'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
+            'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    // Notices (Public read, Admin write)
+    match /notices/{noticeId} {
+      allow get: if isValidId(noticeId);
+      allow list: if true;
+      allow create: if isValidId(noticeId) && isValidNotice(incoming()) && isAdmin() && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(noticeId) && isValidNotice(incoming()) && isAdmin() && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(noticeId) && isAdmin();
+    }
+
+    // Departed Friends Memorials (Public read, Admin write)
+    match /departedFriends/{friendId} {
+      allow get: if isValidId(friendId);
+      allow list: if true;
+      allow create: if isValidId(friendId) && isValidDepartedFriend(incoming()) && isAdmin() && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(friendId) && isValidDepartedFriend(incoming()) && isAdmin() && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(friendId) && isAdmin();
+    }
+
+    // Private Google Drive Photo Gallery (Locked to approved members & admins)
+    match /photoAlbums/{albumId} {
+      allow get: if isValidId(albumId) && (isApprovedMember() || isAdmin());
+      allow list: if isApprovedMember() || isAdmin();
+      allow create: if isValidId(albumId) && isValidPhotoAlbum(incoming()) && isAdmin() && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(albumId) && isValidPhotoAlbum(incoming()) && isAdmin() && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(albumId) && isAdmin();
+    }
+
+    // Private Google Drive Video Gallery (Locked to approved members & admins)
+    match /videoItems/{videoId} {
+      allow get: if isValidId(videoId) && (isApprovedMember() || isAdmin());
+      allow list: if isApprovedMember() || isAdmin();
+      allow create: if isValidId(videoId) && isValidVideoItem(incoming()) && isAdmin() && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(videoId) && isValidVideoItem(incoming()) && isAdmin() && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(videoId) && isAdmin();
+    }
+
+    // Creative Works Showcase (Public read, Admin write)
+    match /creativeWorks/{workId} {
+      allow get: if isValidId(workId);
+      allow list: if true;
+      allow create: if isValidId(workId) && isValidCreativeWork(incoming()) && isAdmin() && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(workId) && isValidCreativeWork(incoming()) && isAdmin() && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(workId) && isAdmin();
+    }
+  }
+}

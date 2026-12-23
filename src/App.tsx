@@ -1,0 +1,1254 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  WifiOff,
+  CheckCircle2,
+  Globe,
+} from 'lucide-react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  SUPER_ADMIN_EMAIL,
+  testFirestoreConnection,
+} from './firebase';
+import {
+  CreativeCategory,
+  CreativeWork,
+  DepartedFriend,
+  Language,
+  MemberProfile,
+  NoticeItem,
+  PageId,
+  PhotoAlbum,
+  SiteConfig,
+  VideoItem,
+} from './types';
+import {
+  INITIAL_CREATIVE_WORKS,
+  INITIAL_DEPARTED,
+  INITIAL_MEMBERS,
+  INITIAL_NOTICES,
+  INITIAL_PHOTO_ALBUMS,
+  INITIAL_SITE_CONFIG,
+  INITIAL_VIDEO_ITEMS,
+} from './data/seedData';
+import { t } from './utils/translations';
+import {
+  clearAppCacheAndReload,
+  useOnlineStatus,
+  usePWAInstall,
+} from './hooks/usePWAInstall';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Sidebar } from './components/Sidebar';
+import { Coc86Crest } from './components/Coc86Crest';
+import { EmailRegisterPayload } from './components/AuthPortalCard';
+import {
+  IOSInstallGuideModal,
+  PWAInstallBanner,
+} from './components/PWAInstallBanner';
+import { HomePage } from './pages/HomePage';
+import { HistoryPage } from './pages/HistoryPage';
+import { LogoPage } from './pages/LogoPage';
+import { DirectoryPage } from './pages/DirectoryPage';
+import { MemorialPage } from './pages/MemorialPage';
+import { PhotoGalleryPage } from './pages/PhotoGalleryPage';
+import { VideoGalleryPage } from './pages/VideoGalleryPage';
+import { CreativeWorksPage } from './pages/CreativeWorksPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { AdminPage } from './pages/AdminPage';
+
+const LS_KEY = 'coc86_portal_state_v2';
+
+function readLocal<T>(field: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed[field] ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocal(patch: Record<string, unknown>) {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    const current = raw ? JSON.parse(raw) : {};
+    localStorage.setItem(LS_KEY, JSON.stringify({ ...current, ...patch }));
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+function MainApp() {
+  const [lang, setLang] = useState<Language>(() => readLocal('lang', 'bn'));
+  const [activePage, setActivePage] = useState<PageId>('home');
+  const [activeCreativeTab, setActiveCreativeTab] = useState<CreativeCategory>('app');
+  const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Auth & RBAC state
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [realIsSuperAdmin, setRealIsSuperAdmin] = useState(false);
+  const [realIsAdmin, setRealIsAdmin] = useState(false);
+  const [realIsApproved, setRealIsApproved] = useState(false);
+
+  // Portal data (initialized from local cache or rich COC 86 seed data)
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>(() =>
+    readLocal('siteConfig', INITIAL_SITE_CONFIG)
+  );
+  const [notices, setNotices] = useState<NoticeItem[]>(() =>
+    readLocal('notices', INITIAL_NOTICES)
+  );
+  const [members, setMembers] = useState<MemberProfile[]>(() =>
+    readLocal('members', INITIAL_MEMBERS)
+  );
+  const [departedFriends, setDepartedFriends] = useState<DepartedFriend[]>(() =>
+    readLocal('departedFriends', INITIAL_DEPARTED)
+  );
+  const [photoAlbums, setPhotoAlbums] = useState<PhotoAlbum[]>(() =>
+    readLocal('photoAlbums', INITIAL_PHOTO_ALBUMS)
+  );
+  const [videoItems, setVideoItems] = useState<VideoItem[]>(() =>
+    readLocal('videoItems', INITIAL_VIDEO_ITEMS)
+  );
+  const [creativeWorks, setCreativeWorks] = useState<CreativeWork[]>(() =>
+    readLocal('creativeWorks', INITIAL_CREATIVE_WORKS)
+  );
+
+  // PWA, Notifications & Toast state
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const isOnline = useOnlineStatus();
+  const [showInstallBanner, setShowInstallBanner] = useState(false);
+  const [showIOSModal, setShowIOSModal] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(
+    () => typeof Notification !== 'undefined' && Notification.permission === 'granted'
+  );
+  const [unreadNotices, setUnreadNotices] = useState(2);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3500);
+  }, []);
+
+  // Show smart PWA install prompt on first open
+  useEffect(() => {
+    if (isInstalled) return;
+    const dismissed = localStorage.getItem('coc86_install_dismissed');
+    if (!dismissed) {
+      const timer = setTimeout(() => setShowInstallBanner(true), 1200);
+      return () => clearTimeout(timer);
+    }
+  }, [isInstalled]);
+
+  // Persist language choice
+  useEffect(() => {
+    writeLocal({ lang });
+    document.documentElement.lang = lang === 'bn' ? 'bn' : 'en';
+  }, [lang]);
+
+  // Startup Firestore connectivity check
+  useEffect(() => {
+    testFirestoreConnection();
+  }, []);
+
+  // Auth listener & real RBAC verification
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      if (!currentUser) {
+        setRealIsSuperAdmin(false);
+        setRealIsAdmin(false);
+        setRealIsApproved(false);
+        setAuthReady(true);
+        return;
+      }
+
+      const isBootstrapAdmin =
+        currentUser.emailVerified && currentUser.email === SUPER_ADMIN_EMAIL;
+      let isAdminFlag = isBootstrapAdmin;
+      let isSuperFlag = isBootstrapAdmin;
+      let isApprovedFlag = isBootstrapAdmin;
+
+      try {
+        const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid));
+        if (adminSnap.exists()) {
+          isAdminFlag = true;
+          isApprovedFlag = true;
+          if (adminSnap.data()?.role === 'super_admin') {
+            isSuperFlag = true;
+          }
+        }
+      } catch {
+        // non-admin or offline
+      }
+
+      if (!isApprovedFlag) {
+        try {
+          const appSnap = await getDoc(doc(db, 'approvedMembers', currentUser.uid));
+          if (appSnap.exists()) {
+            isApprovedFlag = true;
+          }
+        } catch {
+          // pending member
+        }
+      }
+
+      setRealIsSuperAdmin(isSuperFlag);
+      setRealIsAdmin(isAdminFlag);
+      setRealIsApproved(isApprovedFlag);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  // Load public collections from Firestore when available
+  useEffect(() => {
+    let active = true;
+    async function loadPublic() {
+      try {
+        const cfgSnap = await getDoc(doc(db, 'siteConfig', 'main'));
+        if (active && cfgSnap.exists()) {
+          setSiteConfig({ ...INITIAL_SITE_CONFIG, ...(cfgSnap.data() as SiteConfig) });
+        }
+        const noticesSnap = await getDocs(query(collection(db, 'notices'), limit(50)));
+        if (active && !noticesSnap.empty) {
+          setNotices(noticesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NoticeItem, 'id'>) })));
+        }
+        const depSnap = await getDocs(query(collection(db, 'departedFriends'), limit(50)));
+        if (active && !depSnap.empty) {
+          setDepartedFriends(depSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DepartedFriend, 'id'>) })));
+        }
+        const cwSnap = await getDocs(query(collection(db, 'creativeWorks'), limit(50)));
+        if (active && !cwSnap.empty) {
+          setCreativeWorks(cwSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CreativeWork, 'id'>) })));
+        }
+      } catch {
+        // Keep seeded local data silently on cold start or unseeded rules
+      }
+    }
+    loadPublic();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load private collections strictly when authenticated & authorized
+  useEffect(() => {
+    if (!authReady || !user) return;
+    let active = true;
+    async function loadPrivate() {
+      if (realIsApproved || realIsAdmin) {
+        try {
+          const memSnap = await getDocs(query(collection(db, 'members'), limit(100)));
+          if (active && !memSnap.empty) {
+            setMembers(memSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MemberProfile, 'id'>) })));
+          }
+          const albSnap = await getDocs(query(collection(db, 'photoAlbums'), limit(50)));
+          if (active && !albSnap.empty) {
+            setPhotoAlbums(albSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PhotoAlbum, 'id'>) })));
+          }
+          const vidSnap = await getDocs(query(collection(db, 'videoItems'), limit(50)));
+          if (active && !vidSnap.empty) {
+            setVideoItems(vidSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VideoItem, 'id'>) })));
+          }
+        } catch {
+          // Graceful fallback to sample data when not yet seeded
+        }
+      } else if (user) {
+        try {
+          const ownSnap = await getDocs(
+            query(collection(db, 'members'), where('ownerUid', '==', user.uid), limit(5))
+          );
+          if (active && !ownSnap.empty) {
+            const ownDocs = ownSnap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<MemberProfile, 'id'>),
+            }));
+            setMembers((prev) => {
+              const filtered = prev.filter((p) => p.ownerUid !== user.uid);
+              return [...ownDocs, ...filtered];
+            });
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    loadPrivate();
+    return () => {
+      active = false;
+    };
+  }, [authReady, user, realIsApproved, realIsAdmin]);
+
+  // Strict access control — unlocked only for approved members & admins
+  const effectiveCanViewPrivate = realIsAdmin || realIsApproved;
+  const effectiveIsAdmin = realIsAdmin;
+
+  const mapAuthError = (err: unknown): string => {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      return t(lang, 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।', 'Invalid email or password.');
+    }
+    if (code === 'auth/email-already-in-use') {
+      return t(
+        lang,
+        'এই ইমেইলটি দিয়ে ইতিমধ্যেই অ্যাকাউন্ট খোলা আছে। অনুগ্রহ করে লগইন করুন।',
+        'This email is already registered. Please sign in instead.'
+      );
+    }
+    if (code === 'auth/weak-password') {
+      return t(lang, 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', 'Password must be at least 6 characters.');
+    }
+    if (code === 'auth/invalid-email') {
+      return t(lang, 'অনুগ্রহ করে সঠিক ইমেইল ঠিকানা লিখুন।', 'Please enter a valid email address.');
+    }
+    if (code === 'auth/too-many-requests') {
+      return t(
+        lang,
+        'অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+        'Too many attempts. Please wait a moment and try again.'
+      );
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return t(
+        lang,
+        'ইমেইল/পাসওয়ার্ড লগইন চালু নেই। অনুগ্রহ করে Google দিয়ে সাইন ইন করুন।',
+        'Email/password sign-in is not enabled yet. Please use Sign in with Google.'
+      );
+    }
+    return t(lang, 'অনুরোধটি সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।', 'Could not complete authentication. Please try again.');
+  };
+
+  // Auth actions
+  const handleSignIn = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+      showToast(t(lang, 'সফলভাবে লগইন হয়েছে।', 'Signed in successfully.'));
+    } catch (err) {
+      console.error(err);
+      const msg = t(lang, 'লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।', 'Sign-in was cancelled or failed.');
+      showToast(msg);
+      throw new Error(msg);
+    }
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+      showToast(t(lang, 'সফলভাবে লগইন হয়েছে।', 'Signed in successfully.'));
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  };
+
+  const handlePasswordReset = async (email: string) => {
+    try {
+      await sendPasswordResetEmail(auth, email);
+      showToast(t(lang, 'পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে।', 'Password reset email sent.'));
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  };
+
+  const handleEmailRegister = async (payload: EmailRegisterPayload) => {
+    let createdUser: User;
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, payload.email, payload.password);
+      createdUser = cred.user;
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+
+    const id = `mem-${createdUser.uid}`;
+    const newProfile: MemberProfile = {
+      id,
+      ownerUid: createdUser.uid,
+      fullNameEn: payload.fullNameEn,
+      fullNameBn: payload.fullNameBn,
+      nickname: payload.nickname,
+      whatsapp: payload.whatsapp,
+      email: payload.email,
+      bloodGroup: payload.bloodGroup,
+      currentDistrict: payload.currentDistrict,
+      currentCountry: payload.currentCountry,
+      permanentDistrict: payload.permanentDistrict,
+      permanentCountry: payload.permanentCountry,
+      profession: payload.profession,
+      designation: '',
+      spouseName: '',
+      sonName: '',
+      daughterName: '',
+      photoUrl: '',
+      approvalStatus: 'pending',
+      role: 'member',
+    };
+
+    try {
+      await setDoc(doc(db, 'members', id), {
+        ownerUid: createdUser.uid,
+        fullNameEn: payload.fullNameEn,
+        fullNameBn: payload.fullNameBn,
+        nickname: payload.nickname,
+        whatsapp: payload.whatsapp,
+        email: payload.email,
+        bloodGroup: payload.bloodGroup,
+        currentDistrict: payload.currentDistrict,
+        currentCountry: payload.currentCountry,
+        permanentDistrict: payload.permanentDistrict,
+        permanentCountry: payload.permanentCountry,
+        profession: payload.profession,
+        designation: '',
+        spouseName: '',
+        sonName: '',
+        daughterName: '',
+        photoUrl: '',
+        approvalStatus: 'pending',
+        role: 'member',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `members/${id}`);
+    }
+
+    setMembers((prev) => {
+      const next = [newProfile, ...prev.filter((m) => m.id !== id)];
+      writeLocal({ members: next });
+      return next;
+    });
+    showToast(t(lang, 'নিবন্ধন সফলভাবে জমা দেওয়া হয়েছে।', 'Registration submitted for approval.'));
+  };
+
+  const handleSignOut = async () => {
+    await signOut(auth);
+    if (activePage === 'admin') setActivePage('home');
+    showToast(t(lang, 'লগআউট সম্পন্ন হয়েছে।', 'Signed out.'));
+  };
+
+  // Navigation handler
+  const handleNavigate = (page: PageId, creativeTab?: CreativeCategory) => {
+    setActivePage(page);
+    if (creativeTab) setActiveCreativeTab(creativeTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleGoToLogin = () => {
+    setActivePage('home');
+    setTimeout(() => {
+      const el = document.getElementById('portal-auth-card');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 60);
+  };
+
+  // Save siteConfig (History / Logo / Social Links)
+  const handleSaveConfig = async (updated: SiteConfig) => {
+    const clean: SiteConfig = { ...updated };
+    setSiteConfig(clean);
+    writeLocal({ siteConfig: clean });
+
+    if (user && realIsAdmin) {
+      try {
+        await setDoc(doc(db, 'siteConfig', 'main'), {
+          ...clean,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'siteConfig/main');
+      }
+    }
+    showToast(t(lang, 'তথ্য সংরক্ষিত হয়েছে।', 'Saved successfully.'));
+  };
+
+  // Member Registration submit
+  const handleSubmitProfile = async (
+    data: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
+  ) => {
+    const id = user ? `mem-${user.uid}` : `mem-${Date.now()}`;
+    const ownerUid = user ? user.uid : `preview-${Date.now()}`;
+    const newProfile: MemberProfile = {
+      id,
+      ownerUid,
+      ...data,
+      approvalStatus: 'pending',
+      role: 'member',
+    };
+
+    if (user) {
+      try {
+        const ref = doc(db, 'members', id);
+        await setDoc(ref, {
+          ownerUid: user.uid,
+          fullNameEn: data.fullNameEn,
+          fullNameBn: data.fullNameBn,
+          nickname: data.nickname,
+          whatsapp: data.whatsapp,
+          email: data.email,
+          bloodGroup: data.bloodGroup,
+          currentDistrict: data.currentDistrict,
+          currentCountry: data.currentCountry,
+          permanentDistrict: data.permanentDistrict,
+          permanentCountry: data.permanentCountry,
+          profession: data.profession,
+          designation: data.designation || '',
+          spouseName: data.spouseName || '',
+          sonName: data.sonName || '',
+          daughterName: data.daughterName || '',
+          photoUrl: data.photoUrl || '',
+          approvalStatus: 'pending',
+          role: 'member',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `members/${id}`);
+      }
+    }
+
+    setMembers((prev) => {
+      const next = [newProfile, ...prev.filter((m) => m.id !== id)];
+      writeLocal({ members: next });
+      return next;
+    });
+  };
+
+  // Member Profile Edit submit (owner or preview)
+  const handleUpdateProfile = async (
+    id: string,
+    patch: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role' | 'isSample'>
+  ) => {
+    const target = members.find((m) => m.id === id);
+    if (user && target && !target.isSample && (target.ownerUid === user.uid || realIsAdmin)) {
+      try {
+        await updateDoc(doc(db, 'members', id), {
+          fullNameEn: patch.fullNameEn,
+          fullNameBn: patch.fullNameBn,
+          nickname: patch.nickname,
+          whatsapp: patch.whatsapp,
+          email: patch.email,
+          bloodGroup: patch.bloodGroup,
+          currentDistrict: patch.currentDistrict,
+          currentCountry: patch.currentCountry,
+          permanentDistrict: patch.permanentDistrict,
+          permanentCountry: patch.permanentCountry,
+          profession: patch.profession,
+          designation: patch.designation || '',
+          spouseName: patch.spouseName || '',
+          sonName: patch.sonName || '',
+          daughterName: patch.daughterName || '',
+          photoUrl: patch.photoUrl || '',
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
+      }
+    }
+
+    setMembers((prev) => {
+      const next = prev.map((m) => (m.id === id ? { ...m, ...patch } : m));
+      writeLocal({ members: next });
+      return next;
+    });
+    showToast(t(lang, 'প্রোফাইল সফলভাবে আপডেট হয়েছে।', 'Profile updated successfully.'));
+  };
+
+  // Admin member actions
+  const handleApproveMember = async (id: string) => {
+    const target = members.find((m) => m.id === id);
+    if (user && realIsAdmin && target) {
+      try {
+        await updateDoc(doc(db, 'members', id), {
+          approvalStatus: 'approved',
+          updatedAt: serverTimestamp(),
+        });
+        if (!target.isSample) {
+          await setDoc(doc(db, 'approvedMembers', target.ownerUid), {
+            approvedAt: serverTimestamp(),
+            approvedBy: user.uid,
+            fullNameEn: target.fullNameEn,
+          });
+        }
+      } catch {
+        // Fallback to local state if sample doc wasn't seeded in cloud yet
+      }
+    }
+    setMembers((prev) => {
+      const next = prev.map((m) => (m.id === id ? { ...m, approvalStatus: 'approved' as const } : m));
+      writeLocal({ members: next });
+      return next;
+    });
+    showToast(t(lang, 'সদস্য অনুমোদিত হয়েছে।', 'Member approved.'));
+  };
+
+  const handleRejectMember = async (id: string) => {
+    if (user && realIsAdmin) {
+      try {
+        await updateDoc(doc(db, 'members', id), {
+          approvalStatus: 'rejected',
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // local fallback for sample
+      }
+    }
+    setMembers((prev) => {
+      const next = prev.map((m) => (m.id === id ? { ...m, approvalStatus: 'rejected' as const } : m));
+      writeLocal({ members: next });
+      return next;
+    });
+  };
+
+  const handleToggleAssistantAdmin = async (member: MemberProfile) => {
+    const nextRole: MemberProfile['role'] =
+      member.role === 'assistant_admin' ? 'member' : 'assistant_admin';
+    if (user && realIsSuperAdmin && !member.isSample) {
+      try {
+        await updateDoc(doc(db, 'members', member.id), {
+          role: nextRole,
+          updatedAt: serverTimestamp(),
+        });
+        if (nextRole === 'assistant_admin') {
+          await setDoc(doc(db, 'admins', member.ownerUid), {
+            role: 'assistant_admin',
+            email: member.email,
+            fullNameEn: member.fullNameEn,
+            grantedBy: user.uid,
+            grantedAt: serverTimestamp(),
+          });
+        } else {
+          await deleteDoc(doc(db, 'admins', member.ownerUid));
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `admins/${member.ownerUid}`);
+      }
+    }
+    setMembers((prev) => {
+      const next = prev.map((m) => (m.id === member.id ? { ...m, role: nextRole } : m));
+      writeLocal({ members: next });
+      return next;
+    });
+    showToast(
+      nextRole === 'assistant_admin'
+        ? t(lang, 'সহকারী অ্যাডমিন হিসেবে নিয়োগ দেওয়া হয়েছে।', 'Promoted to Assistant Admin.')
+        : t(lang, 'সহকারী অ্যাডমিন পদ প্রত্যাহার করা হয়েছে।', 'Assistant Admin role revoked.')
+    );
+  };
+
+  const handleDeleteMember = async (id: string) => {
+    if (user && realIsAdmin) {
+      try {
+        await deleteDoc(doc(db, 'members', id));
+      } catch {
+        // ignore sample doc not in cloud
+      }
+    }
+    setMembers((prev) => {
+      const next = prev.filter((m) => m.id !== id);
+      writeLocal({ members: next });
+      return next;
+    });
+  };
+
+  // Notices CRUD
+  const handleAddNotice = async (
+    data: Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const id = `notice-${Date.now()}`;
+    const authorUid = user?.uid || 'preview-admin';
+    const item: NoticeItem = { id, authorUid, ...data };
+    if (user && realIsAdmin) {
+      try {
+        await setDoc(doc(db, 'notices', id), {
+          ...data,
+          authorUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `notices/${id}`);
+      }
+    }
+    setNotices((prev) => {
+      const next = [item, ...prev];
+      writeLocal({ notices: next });
+      return next;
+    });
+    setUnreadNotices((n) => n + 1);
+  };
+
+  const handleDeleteNotice = async (id: string) => {
+    if (user && realIsAdmin) {
+      try {
+        await deleteDoc(doc(db, 'notices', id));
+      } catch {
+        // ignore unseeded sample
+      }
+    }
+    setNotices((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      writeLocal({ notices: next });
+      return next;
+    });
+  };
+
+  // Departed Friends CRUD
+  const handleAddDeparted = async (
+    data: Omit<DepartedFriend, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const id = `dep-${Date.now()}`;
+    const authorUid = user?.uid || 'preview-admin';
+    const item: DepartedFriend = { id, authorUid, ...data };
+    if (user && realIsAdmin) {
+      try {
+        await setDoc(doc(db, 'departedFriends', id), {
+          ...data,
+          authorUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `departedFriends/${id}`);
+      }
+    }
+    setDepartedFriends((prev) => {
+      const next = [item, ...prev];
+      writeLocal({ departedFriends: next });
+      return next;
+    });
+    showToast(t(lang, 'স্মরণিকা যুক্ত হয়েছে।', 'Memorial tribute added.'));
+  };
+
+  const handleDeleteDeparted = async (id: string) => {
+    if (user && realIsAdmin) {
+      try {
+        await deleteDoc(doc(db, 'departedFriends', id));
+      } catch {
+        // ignore
+      }
+    }
+    setDepartedFriends((prev) => {
+      const next = prev.filter((d) => d.id !== id);
+      writeLocal({ departedFriends: next });
+      return next;
+    });
+  };
+
+  // Photo Albums CRUD
+  const handleAddAlbum = async (
+    data: Omit<PhotoAlbum, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const id = `alb-${Date.now()}`;
+    const item: PhotoAlbum = { id, authorUid: user?.uid || 'preview-admin', ...data };
+    if (user && realIsAdmin) {
+      try {
+        await setDoc(doc(db, 'photoAlbums', id), {
+          ...data,
+          authorUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `photoAlbums/${id}`);
+      }
+    }
+    setPhotoAlbums((prev) => {
+      const next = [item, ...prev];
+      writeLocal({ photoAlbums: next });
+      return next;
+    });
+    showToast(t(lang, 'ফটো অ্যালবাম যুক্ত হয়েছে।', 'Photo album added.'));
+  };
+
+  const handleDeleteAlbum = async (id: string) => {
+    if (user && realIsAdmin) {
+      try {
+        await deleteDoc(doc(db, 'photoAlbums', id));
+      } catch {
+        // ignore
+      }
+    }
+    setPhotoAlbums((prev) => {
+      const next = prev.filter((a) => a.id !== id);
+      writeLocal({ photoAlbums: next });
+      return next;
+    });
+  };
+
+  // Video Items CRUD
+  const handleAddVideo = async (
+    data: Omit<VideoItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const id = `vid-${Date.now()}`;
+    const item: VideoItem = { id, authorUid: user?.uid || 'preview-admin', ...data };
+    if (user && realIsAdmin) {
+      try {
+        await setDoc(doc(db, 'videoItems', id), {
+          ...data,
+          authorUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `videoItems/${id}`);
+      }
+    }
+    setVideoItems((prev) => {
+      const next = [item, ...prev];
+      writeLocal({ videoItems: next });
+      return next;
+    });
+    showToast(t(lang, 'ভিডিও লিংক যুক্ত হয়েছে।', 'Video added.'));
+  };
+
+  const handleDeleteVideo = async (id: string) => {
+    if (user && realIsAdmin) {
+      try {
+        await deleteDoc(doc(db, 'videoItems', id));
+      } catch {
+        // ignore
+      }
+    }
+    setVideoItems((prev) => {
+      const next = prev.filter((v) => v.id !== id);
+      writeLocal({ videoItems: next });
+      return next;
+    });
+  };
+
+  // Creative Works CRUD
+  const handleAddWork = async (
+    data: Omit<CreativeWork, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const id = `cw-${Date.now()}`;
+    const item: CreativeWork = { id, authorUid: user?.uid || 'preview-admin', ...data };
+    if (user && realIsAdmin) {
+      try {
+        await setDoc(doc(db, 'creativeWorks', id), {
+          ...data,
+          authorUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `creativeWorks/${id}`);
+      }
+    }
+    setCreativeWorks((prev) => {
+      const next = [item, ...prev];
+      writeLocal({ creativeWorks: next });
+      return next;
+    });
+    showToast(t(lang, 'সৃজনশীল কাজ যুক্ত হয়েছে।', 'Creative work added.'));
+  };
+
+  const handleDeleteWork = async (id: string) => {
+    if (user && realIsAdmin) {
+      try {
+        await deleteDoc(doc(db, 'creativeWorks', id));
+      } catch {
+        // ignore
+      }
+    }
+    setCreativeWorks((prev) => {
+      const next = prev.filter((w) => w.id !== id);
+      writeLocal({ creativeWorks: next });
+      return next;
+    });
+  };
+
+  // One-time Super Admin cloud seeding
+  const handleSeedToFirestore = async () => {
+    if (!user || !realIsSuperAdmin) return;
+    await setDoc(doc(db, 'siteConfig', 'main'), {
+      ...siteConfig,
+      updatedBy: user.uid,
+      updatedAt: serverTimestamp(),
+    });
+    for (const n of INITIAL_NOTICES.slice(0, 4)) {
+      await setDoc(doc(db, 'notices', n.id), {
+        titleEn: n.titleEn,
+        titleBn: n.titleBn,
+        bodyEn: n.bodyEn,
+        bodyBn: n.bodyBn,
+        category: n.category,
+        dateLabel: n.dateLabel,
+        pinned: n.pinned,
+        authorUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const d of INITIAL_DEPARTED.slice(0, 4)) {
+      await setDoc(doc(db, 'departedFriends', d.id), {
+        fullNameEn: d.fullNameEn,
+        fullNameBn: d.fullNameBn,
+        nickname: d.nickname || '',
+        passedYear: d.passedYear,
+        section: d.section || '',
+        lastLocation: d.lastLocation || '',
+        tributeEn: d.tributeEn,
+        tributeBn: d.tributeBn,
+        authorUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  };
+
+  // Sidebar utility actions
+  const handleInstallClick = async () => {
+    if (isInstallable) {
+      await install();
+    } else if (isInstalled) {
+      showToast(t(lang, 'অ্যাপটি ইতিমধ্যেই ইনস্টল করা আছে।', 'COC 86 is already installed on this device.'));
+    } else {
+      setShowIOSModal(true);
+    }
+  };
+
+  const handleEnableNotifications = async () => {
+    setUnreadNotices(0);
+    if (typeof Notification === 'undefined') {
+      showToast(t(lang, 'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়।', 'Notifications are not supported in this browser.'));
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission === 'granted') {
+        setNotificationsEnabled(true);
+        showToast(t(lang, 'নোটিফিকেশন সফলভাবে চালু হয়েছে।', 'Notifications enabled.'));
+      } else {
+        showToast(t(lang, 'নোটিফিকেশন অনুমতি দেওয়া হয়নি।', 'Notification permission was declined.'));
+      }
+    } catch {
+      showToast(t(lang, 'নোটিফিকেশন চালু করা যায়নি।', 'Could not enable notifications.'));
+    }
+  };
+
+  const handleClearCache = async () => {
+    showToast(t(lang, 'ক্যাশ পরিষ্কার করে নতুন সংস্করণ লোড হচ্ছে...', 'Clearing cache and loading latest version...'));
+    setTimeout(() => {
+      clearAppCacheAndReload();
+    }, 500);
+  };
+
+  const myExistingProfile = user
+    ? members.find((m) => m.ownerUid === user.uid) || null
+    : null;
+  const activeProfile =
+    myExistingProfile ||
+    (!user ? members.find((m) => !m.isSample) || null : null) ||
+    (effectiveCanViewPrivate
+      ? members.find((m) => m.approvalStatus === 'approved') || members[0] || null
+      : null);
+
+  return (
+    <div className={`min-h-screen flex bg-[#F8FAFC] ${lang === 'bn' ? 'lang-bn' : ''}`}>
+      <Sidebar
+        lang={lang}
+        logoUrl={siteConfig.logoUrl}
+        activePage={activePage}
+        activeCreativeTab={activeCreativeTab}
+        isAdmin={effectiveIsAdmin}
+        isSignedIn={!!user}
+        isOpenMobile={sidebarOpenMobile}
+        isCollapsed={sidebarCollapsed}
+        unreadNotices={unreadNotices}
+        notificationsEnabled={notificationsEnabled}
+        onNavigate={handleNavigate}
+        onChangeLang={setLang}
+        onCloseMobile={() => setSidebarOpenMobile(false)}
+        onInstallClick={handleInstallClick}
+        onEnableNotifications={handleEnableNotifications}
+        onClearCache={handleClearCache}
+        onSignIn={handleGoToLogin}
+        onSignOut={handleSignOut}
+      />
+
+      {/* Right Main Area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Clean Top Header Bar */}
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-slate-200 px-4 md:px-8 flex items-center justify-between gap-4">
+          {/* Left: Hamburger + Circular COC 86 Logo + Title */}
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              onClick={() => setSidebarOpenMobile(true)}
+              className="lg:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <button
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="hidden lg:inline-flex p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+              aria-label="Collapse sidebar"
+            >
+              {sidebarCollapsed ? <PanelLeftOpen className="w-5 h-5" /> : <PanelLeftClose className="w-5 h-5" />}
+            </button>
+            <button
+              onClick={() => handleNavigate('home')}
+              className="flex items-center gap-2.5 cursor-pointer min-w-0"
+            >
+              <Coc86Crest
+                logoUrl={siteConfig.logoUrl}
+                size={36}
+                className="ring-2 ring-white shadow-sm"
+              />
+              <span className="font-display text-lg sm:text-xl font-bold text-[#0F294A] truncate whitespace-nowrap">
+                COC 86
+              </span>
+            </button>
+          </div>
+
+          {/* Right: Single Clean Language Toggle Button */}
+          <button
+            type="button"
+            onClick={() => setLang((prev) => (prev === 'bn' ? 'en' : 'bn'))}
+            aria-label={lang === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#0F294A] hover:bg-[#1E3A8A] text-white text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Globe className="w-4 h-4 shrink-0" />
+            <span>{lang === 'bn' ? 'English' : 'বাংলা'}</span>
+          </button>
+        </header>
+
+        {/* Main Content Canvas */}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-8 pt-6 md:pt-8">
+          {activePage === 'home' && (
+            <HomePage
+              lang={lang}
+              siteConfig={siteConfig}
+              notices={notices}
+              memberCount={members.filter((m) => m.approvalStatus === 'approved').length}
+              albumCount={photoAlbums.length}
+              departedCount={departedFriends.length}
+              worksCount={creativeWorks.length}
+              isSignedIn={!!user}
+              isApproved={realIsApproved}
+              isAdmin={realIsAdmin}
+              userDisplayName={
+                myExistingProfile
+                  ? lang === 'bn'
+                    ? myExistingProfile.fullNameBn
+                    : myExistingProfile.fullNameEn
+                  : user?.displayName || ''
+              }
+              onNavigate={handleNavigate}
+              onEmailSignIn={handleEmailSignIn}
+              onGoogleSignIn={handleSignIn}
+              onPasswordReset={handlePasswordReset}
+              onEmailRegister={handleEmailRegister}
+            />
+          )}
+
+          {activePage === 'history' && (
+            <HistoryPage
+              lang={lang}
+              siteConfig={siteConfig}
+              isAdmin={effectiveIsAdmin}
+              onSaveConfig={handleSaveConfig}
+            />
+          )}
+
+          {activePage === 'logo' && (
+            <LogoPage
+              lang={lang}
+              siteConfig={siteConfig}
+              isAdmin={effectiveIsAdmin}
+              onSaveConfig={handleSaveConfig}
+            />
+          )}
+
+          {activePage === 'directory' && (
+            <DirectoryPage
+              lang={lang}
+              members={members}
+              canViewPrivate={effectiveCanViewPrivate}
+              isSignedIn={!!user}
+              onGoToLogin={handleGoToLogin}
+              onOpenRegister={() => handleNavigate('register')}
+              onOpenProfile={() => handleNavigate('profile')}
+            />
+          )}
+
+          {activePage === 'memorial' && (
+            <MemorialPage
+              lang={lang}
+              friends={departedFriends}
+              isAdmin={effectiveIsAdmin}
+              onAddFriend={handleAddDeparted}
+              onDeleteFriend={handleDeleteDeparted}
+            />
+          )}
+
+          {activePage === 'photos' && (
+            <PhotoGalleryPage
+              lang={lang}
+              albums={photoAlbums}
+              canViewPrivate={effectiveCanViewPrivate}
+              isAdmin={effectiveIsAdmin}
+              isSignedIn={!!user}
+              onGoToLogin={handleGoToLogin}
+              onOpenRegister={() => handleNavigate('register')}
+              onAddAlbum={handleAddAlbum}
+              onDeleteAlbum={handleDeleteAlbum}
+            />
+          )}
+
+          {activePage === 'videos' && (
+            <VideoGalleryPage
+              lang={lang}
+              videos={videoItems}
+              canViewPrivate={effectiveCanViewPrivate}
+              isAdmin={effectiveIsAdmin}
+              isSignedIn={!!user}
+              onGoToLogin={handleGoToLogin}
+              onOpenRegister={() => handleNavigate('register')}
+              onAddVideo={handleAddVideo}
+              onDeleteVideo={handleDeleteVideo}
+            />
+          )}
+
+          {activePage === 'creative' && (
+            <CreativeWorksPage
+              lang={lang}
+              works={creativeWorks}
+              activeTab={activeCreativeTab}
+              isAdmin={effectiveIsAdmin}
+              onChangeTab={setActiveCreativeTab}
+              onAddWork={handleAddWork}
+              onDeleteWork={handleDeleteWork}
+            />
+          )}
+
+          {activePage === 'register' && (
+            <RegisterPage
+              lang={lang}
+              defaultEmail={user?.email || ''}
+              isSignedIn={!!user}
+              onSubmitProfile={handleSubmitProfile}
+              onEmailRegister={handleEmailRegister}
+              onGoToProfile={() => handleNavigate('profile')}
+            />
+          )}
+
+          {activePage === 'profile' && (
+            <ProfilePage
+              lang={lang}
+              profile={activeProfile}
+              onUpdateProfile={async (updated) => {
+                if (!activeProfile) return;
+                await handleUpdateProfile(activeProfile.id, updated);
+              }}
+              onOpenRegister={() => handleNavigate('register')}
+            />
+          )}
+
+          {activePage === 'admin' && effectiveIsAdmin && (
+            <AdminPage
+              lang={lang}
+              members={members}
+              notices={notices}
+              siteConfig={siteConfig}
+              isRealSuperAdmin={realIsSuperAdmin}
+              onApproveMember={handleApproveMember}
+              onRejectMember={handleRejectMember}
+              onToggleAssistantAdmin={handleToggleAssistantAdmin}
+              onDeleteMember={handleDeleteMember}
+              onAddNotice={handleAddNotice}
+              onDeleteNotice={handleDeleteNotice}
+              onSaveConfig={handleSaveConfig}
+              onSeedToFirestore={handleSeedToFirestore}
+            />
+          )}
+        </main>
+
+        {/* Dignified Quiet Footer */}
+        <footer className="border-t border-slate-200 bg-white px-6 py-6 text-center text-sm text-slate-500">
+          <p>
+            © {new Date().getFullYear()} COC 86 — Club of Chittagong Collegiates 86 ·{' '}
+            <span className="italic text-[#7A1C24]">Rhythm of Friendship</span> ·{' '}
+            {t(lang, 'স্থাপিত ২০১১ · চট্টগ্রাম কলেজিয়েট স্কুল, এসএসসি ১৯৮৬', 'ESTD 2011 · Chattogram Collegiate School, SSC 1986')}
+          </p>
+        </footer>
+      </div>
+
+      {/* First-open Smart PWA Install Banner */}
+      {showInstallBanner && !isInstalled && (
+        <PWAInstallBanner
+          lang={lang}
+          logoUrl={siteConfig.logoUrl}
+          isInstallable={isInstallable}
+          isInstalled={isInstalled}
+          isIOS={isIOS}
+          onInstall={install}
+          onClose={() => {
+            localStorage.setItem('coc86_install_dismissed', '1');
+            setShowInstallBanner(false);
+          }}
+        />
+      )}
+
+      {/* iOS / Manual Install Guide Modal */}
+      {showIOSModal && (
+        <IOSInstallGuideModal lang={lang} onClose={() => setShowIOSModal(false)} />
+      )}
+
+      {/* Offline Indicator */}
+      {!isOnline && (
+        <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg bg-[#D95D24] px-4 py-2 text-sm font-medium text-white shadow-lg">
+          <WifiOff className="w-4 h-4" />
+          {t(lang, 'অফলাইন মোড — সংরক্ষিত তথ্য দেখানো হচ্ছে', 'Offline Mode — Showing cached archive')}
+        </div>
+      )}
+
+      {/* Toast Feedback */}
+      {toast && (
+        <div className="fixed top-20 right-4 z-50 flex items-center gap-2 rounded-xl bg-[#0B4120] text-white px-4 py-3 text-sm font-medium shadow-xl border border-[#D95D24]/40">
+          <CheckCircle2 className="w-4 h-4 text-[#F4A261] shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <MainApp />
+    </ErrorBoundary>
+  );
+}

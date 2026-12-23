@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 260" width="512" height="512">
+  <defs>
+    <path id="topArc" d="M 28 134 A 102 102 0 1 1 232 134" fill="none" />
+    <path id="botArc" d="M 32 132 A 98 98 0 0 0 228 132" fill="none" />
+  </defs>
+  <circle cx="130" cy="130" r="127" fill="#FFFFFF" />
+  <circle cx="130" cy="130" r="123" fill="none" stroke="#116530" stroke-width="4.5" />
+  <circle cx="130" cy="130" r="115" fill="none" stroke="#D95D24" stroke-width="1.8" />
+  <circle cx="130" cy="130" r="82" fill="#FFFFFF" stroke="#116530" stroke-width="1.6" stroke-opacity="0.35" />
+  <text font-size="10.4" font-weight="700" fill="#116530" letter-spacing="1.05" font-family="sans-serif">
+    <textPath href="#topArc" startOffset="50%" text-anchor="middle">CLUB OF CHITTAGONG COLLEGIATES 86</textPath>
+  </text>
+  <circle cx="31" cy="130" r="3" fill="#D95D24" />
+  <circle cx="229" cy="130" r="3" fill="#D95D24" />
+  <text font-size="11.5" font-weight="600" fill="#7A1C24" letter-spacing="1.1" font-style="italic" font-family="Georgia, serif">
+    <textPath href="#botArc" startOffset="50%" text-anchor="middle">Rhythm of Friendship</textPath>
+  </text>
+  <line x1="88" y1="88" x2="172" y2="88" stroke="#D95D24" stroke-width="2" stroke-linecap="round" />
+  <text x="130" y="124" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="38" fill="#116530" letter-spacing="3.5">COC</text>
+  <text x="130" y="164" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="44" fill="#D95D24" letter-spacing="2">86</text>
+  <line x1="94" y1="175" x2="166" y2="175" stroke="#116530" stroke-width="1.2" stroke-opacity="0.4" />
+  <text x="130" y="191" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="11" fill="#7A1C24" letter-spacing="2">ESTD. 2011</text>
+</svg>

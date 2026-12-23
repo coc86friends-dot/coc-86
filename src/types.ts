@@ -1,0 +1,161 @@
+export type Language = 'bn' | 'en';
+
+export type ViewRole = 'pending' | 'approved' | 'admin';
+
+export type MemberRole = 'member' | 'assistant_admin' | 'super_admin';
+
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
+
+export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'O+' | 'O-' | 'AB+' | 'AB-';
+
+export type ProfessionKey =
+  | 'Doctor'
+  | 'Engineer'
+  | 'Businessman'
+  | 'Service Holder'
+  | 'Entrepreneur'
+  | 'Teacher'
+  | 'Others';
+
+export type PageId =
+  | 'home'
+  | 'history'
+  | 'logo'
+  | 'directory'
+  | 'memorial'
+  | 'photos'
+  | 'videos'
+  | 'creative'
+  | 'admin'
+  | 'register'
+  | 'profile';
+
+export type CreativeCategory = 'app' | 'book' | 'channel';
+
+export interface TimelineEntry {
+  id: string;
+  year: string;
+  titleEn: string;
+  titleBn: string;
+  descriptionEn: string;
+  descriptionBn: string;
+}
+
+export interface SiteConfig {
+  logoUrl?: string;
+  historyTitleEn: string;
+  historyTitleBn: string;
+  historyBodyEn: string;
+  historyBodyBn: string;
+  timelineItems: TimelineEntry[];
+  logoTitleEn: string;
+  logoTitleBn: string;
+  logoBodyEn: string;
+  logoBodyBn: string;
+  facebookGroupUrl: string;
+  whatsappGroupUrl: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface MemberProfile {
+  id: string;
+  ownerUid: string;
+  fullNameEn: string;
+  fullNameBn: string;
+  nickname: string;
+  whatsapp: string;
+  email: string;
+  bloodGroup: BloodGroup;
+  currentDistrict: string;
+  currentCountry: string;
+  permanentDistrict: string;
+  permanentCountry: string;
+  profession: ProfessionKey;
+  designation?: string;
+  spouseName?: string;
+  sonName?: string;
+  daughterName?: string;
+  photoUrl?: string;
+  approvalStatus: ApprovalStatus;
+  role: MemberRole;
+  isSample?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface NoticeItem {
+  id: string;
+  titleEn: string;
+  titleBn: string;
+  bodyEn: string;
+  bodyBn: string;
+  category: 'reunion' | 'welfare' | 'general' | 'memorial';
+  dateLabel: string;
+  pinned: boolean;
+  authorUid: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DepartedFriend {
+  id: string;
+  fullNameEn: string;
+  fullNameBn: string;
+  nickname?: string;
+  passedYear: string;
+  tributeEn: string;
+  tributeBn: string;
+  section?: string;
+  lastLocation?: string;
+  authorUid: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PhotoAlbum {
+  id: string;
+  titleEn: string;
+  titleBn: string;
+  descriptionEn?: string;
+  descriptionBn?: string;
+  year: string;
+  driveUrl: string;
+  coverImage?: string;
+  photoCount?: number;
+  authorUid: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface VideoItem {
+  id: string;
+  titleEn: string;
+  titleBn: string;
+  descriptionEn?: string;
+  descriptionBn?: string;
+  year: string;
+  duration?: string;
+  driveUrl: string;
+  embedUrl?: string;
+  authorUid: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreativeWork {
+  id: string;
+  category: CreativeCategory;
+  titleEn: string;
+  titleBn: string;
+  creatorNameEn: string;
+  creatorNameBn: string;
+  descriptionEn: string;
+  descriptionBn: string;
+  externalUrl: string;
+  releaseYear?: string;
+  platformLabel?: string;
+  authorUid: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
