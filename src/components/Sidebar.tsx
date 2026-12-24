@@ -111,7 +111,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   Club of Chittagong Collegiates 86
                 </div>
                 <div className="text-[11px] font-medium text-[#7A1C24] leading-snug mt-0.5 italic">
-                  Rhythm of Friendship · ESTD 2011
+                  Rhythm of Friendship
+                </div>
+                <div className="text-[11px] font-medium text-[#7A1C24] leading-snug">
+                  ESTD. 2011
                 </div>
               </div>
             )}
@@ -375,6 +378,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {t(lang, 'লগইন', 'Login')}
               </button>
             )}
+          </div>
+        )}
+
+        {/* 5. Developer Credit Footer */}
+        {!isCollapsed && (
+          <div className="pt-2 border-t border-slate-200/80 text-center leading-tight">
+            <p className="text-[10.5px] text-slate-500">
+              {t(lang, 'ডেভেলপড বাই', 'Developed by')}
+            </p>
+            <p className="text-[11.5px] font-semibold text-[#0F294A] mt-0.5">
+              {t(
+                lang,
+                'ডাঃ মোঃ মোস্তাফিজুর রহমান তুহিন',
+                'Dr. Md. Mostafizur Rahman Tuhin'
+              )}
+            </p>
           </div>
         )}
       </div>
