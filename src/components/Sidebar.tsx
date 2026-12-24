@@ -94,26 +94,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-slate-200 select-none">
-      {/* 1. Clean Top Brand Area */}
-      <div className={`px-4 pt-5 pb-4 border-b border-slate-200 ${isCollapsed ? 'items-center text-center' : ''}`}>
-        <div className="flex items-start justify-between gap-2">
+      {/* 1. Top Brand Area with Campus Photo Background */}
+      <div
+        style={{ backgroundImage: "url('/school-bg.jpg')" }}
+        className={`relative overflow-hidden px-4 pt-5 pb-4 border-b border-[#0F294A]/40 bg-cover bg-center ${
+          isCollapsed ? 'items-center text-center' : ''
+        }`}
+      >
+        <div
+          className="absolute inset-0 bg-gradient-to-br from-[#0F294A]/85 via-[#0F294A]/75 to-[#116530]/80"
+          aria-hidden="true"
+        />
+        <div className="relative z-10 flex items-start justify-between gap-2">
           <button
             onClick={() => handleSelect('home')}
             className={`flex items-center gap-3 text-left cursor-pointer min-w-0 ${isCollapsed ? 'flex-col mx-auto' : ''}`}
           >
             <Coc86Crest logoUrl={logoUrl} size={isCollapsed ? 44 : 56} />
             {!isCollapsed && (
-              <div className="min-w-0">
-                <div className="font-display text-xl font-bold text-[#116530] leading-tight tracking-tight">
+              <div className="min-w-0 drop-shadow-sm">
+                <div className="font-display text-xl font-bold text-[#F59E0B] leading-tight tracking-tight">
                   COC 86
                 </div>
-                <div className="text-[12px] font-semibold text-slate-800 leading-snug mt-0.5">
+                <div className="text-[12px] font-semibold text-white leading-snug mt-0.5">
                   Club of Chittagong Collegiates 86
                 </div>
-                <div className="text-[11px] font-medium text-[#7A1C24] leading-snug mt-0.5 italic">
+                <div className="text-[11px] font-medium text-[#F1F5F9] leading-snug mt-0.5 italic">
                   Rhythm of Friendship
                 </div>
-                <div className="text-[11px] font-medium text-[#7A1C24] leading-snug">
+                <div className="text-[11px] font-medium text-[#F1F5F9] leading-snug">
                   ESTD. 2011
                 </div>
               </div>
@@ -121,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
           <button
             onClick={onCloseMobile}
-            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+            className="lg:hidden p-1.5 rounded-full text-white bg-white/15 hover:bg-white/25 border border-white/20 backdrop-blur-sm transition-colors cursor-pointer shrink-0"
             aria-label="Close navigation"
           >
             <X className="w-5 h-5" />
