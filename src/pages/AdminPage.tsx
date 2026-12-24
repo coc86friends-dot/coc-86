@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Check,
   X,
@@ -28,7 +28,7 @@ import {
   ProfessionOption,
   SiteConfig,
 } from '../types';
-import { t } from '../utils/translations';
+import { requestSmartTranslation, t } from '../utils/translations';
 import { TranslateButton } from '../components/PWAInstallBanner';
 import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
 
@@ -105,12 +105,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [newProfBn, setNewProfBn] = useState('');
   const [newProfEn, setNewProfEn] = useState('');
   const [profBusy, setProfBusy] = useState(false);
+  const profTranslatePromiseRef = useRef<{ source: string; promise: Promise<string> } | null>(null);
 
   // Dynamic Custom Optional Fields Manager states
   const [newFieldBn, setNewFieldBn] = useState('');
   const [newFieldEn, setNewFieldEn] = useState('');
   const [newFieldType, setNewFieldType] = useState<CustomFieldType>('text');
   const [fieldBusy, setFieldBusy] = useState(false);
+  const fieldTranslatePromiseRef = useRef<{ source: string; promise: Promise<string> } | null>(null);
 
   const pending = members.filter((m) => m.approvalStatus === 'pending');
   const approved = members.filter((m) => m.approvalStatus === 'approved');
@@ -130,20 +132,67 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
+  const translateProfIfBlank = async (bnSource: string): Promise<string> => {
+    const trimmed = bnSource.trim();
+    if (!trimmed) return '';
+    if (profTranslatePromiseRef.current?.source === trimmed) {
+      return profTranslatePromiseRef.current.promise;
+    }
+    const promise = requestSmartTranslation(trimmed, 'bn', 'en');
+    profTranslatePromiseRef.current = { source: trimmed, promise };
+    try {
+      const translated = await promise;
+      return translated.trim();
+    } finally {
+      if (profTranslatePromiseRef.current?.promise === promise) {
+        profTranslatePromiseRef.current = null;
+      }
+    }
+  };
+
+  const handleProfBnBlur = async () => {
+    const bn = newProfBn.trim();
+    if (!bn || newProfEn.trim()) return;
+    try {
+      const translated = await translateProfIfBlank(bn);
+      if (translated) {
+        setNewProfEn((prev) => (prev.trim() ? prev : translated));
+      }
+    } catch {
+      // Handled gracefully on submit if user clicks Add
+    }
+  };
+
   const handleAddProfession = async (e: React.FormEvent) => {
     e.preventDefault();
     const bn = newProfBn.trim();
-    const en = newProfEn.trim();
-    if (!bn || !en) return;
-    const exists = formConfig.professions.some(
-      (p) => p.en.toLowerCase() === en.toLowerCase() || p.bn === bn
-    );
-    if (exists) {
-      setStatusMsg(t(lang, 'এই পেশাটি ইতিমধ্যেই তালিকায় আছে।', 'This profession already exists.'));
-      return;
-    }
+    if (!bn) return;
     setProfBusy(true);
     try {
+      let en = newProfEn.trim();
+      if (!en) {
+        try {
+          en = await translateProfIfBlank(bn);
+          if (en) setNewProfEn(en);
+        } catch {
+          setStatusMsg(
+            t(
+              lang,
+              'স্বয়ংক্রিয় ইংরেজি অনুবাদ সম্পন্ন হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন বা ইংরেজিতে লিখুন।',
+              'Auto-translation to English failed. Please try again or type the English name.'
+            )
+          );
+          return;
+        }
+      }
+      if (!en) return;
+      const exists = formConfig.professions.some(
+        (p) => p.en.toLowerCase() === en.toLowerCase() || p.bn === bn
+      );
+      if (exists) {
+        setStatusMsg(t(lang, 'এই পেশাটি ইতিমধ্যেই তালিকায় আছে।', 'This profession already exists.'));
+        return;
+      }
       const next: ProfessionOption[] = [...formConfig.professions, { value: en, en, bn }];
       await onSaveFormConfig({ ...formConfig, professions: next });
       setNewProfBn('');
@@ -171,13 +220,60 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
+  const translateFieldIfBlank = async (bnSource: string): Promise<string> => {
+    const trimmed = bnSource.trim();
+    if (!trimmed) return '';
+    if (fieldTranslatePromiseRef.current?.source === trimmed) {
+      return fieldTranslatePromiseRef.current.promise;
+    }
+    const promise = requestSmartTranslation(trimmed, 'bn', 'en');
+    fieldTranslatePromiseRef.current = { source: trimmed, promise };
+    try {
+      const translated = await promise;
+      return translated.trim();
+    } finally {
+      if (fieldTranslatePromiseRef.current?.promise === promise) {
+        fieldTranslatePromiseRef.current = null;
+      }
+    }
+  };
+
+  const handleFieldBnBlur = async () => {
+    const labelBn = newFieldBn.trim();
+    if (!labelBn || newFieldEn.trim()) return;
+    try {
+      const translated = await translateFieldIfBlank(labelBn);
+      if (translated) {
+        setNewFieldEn((prev) => (prev.trim() ? prev : translated));
+      }
+    } catch {
+      // Handled gracefully on submit if user clicks Add
+    }
+  };
+
   const handleAddCustomField = async (e: React.FormEvent) => {
     e.preventDefault();
     const labelBn = newFieldBn.trim();
-    const labelEn = newFieldEn.trim();
-    if (!labelBn || !labelEn) return;
+    if (!labelBn) return;
     setFieldBusy(true);
     try {
+      let labelEn = newFieldEn.trim();
+      if (!labelEn) {
+        try {
+          labelEn = await translateFieldIfBlank(labelBn);
+          if (labelEn) setNewFieldEn(labelEn);
+        } catch {
+          setStatusMsg(
+            t(
+              lang,
+              'স্বয়ংক্রিয় ইংরেজি অনুবাদ সম্পন্ন হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন বা ইংরেজিতে লিখুন।',
+              'Auto-translation to English failed. Please try again or type the English label.'
+            )
+          );
+          return;
+        }
+      }
+      if (!labelEn) return;
       const id = `cf_${Date.now()}`;
       const nextField: CustomProfileField = { id, labelBn, labelEn, type: newFieldType };
       await onSaveFormConfig({
@@ -529,23 +625,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <form onSubmit={handleAddProfession} className="space-y-3 bg-[#F8FAFC] p-4 rounded-xl border border-slate-200">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {t(lang, 'পেশার নাম (বাংলা) *', 'Profession (Bengali) *')}
-                  </label>
+                  <div className="flex items-end min-h-[30px] mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {t(lang, 'পেশার নাম (বাংলা) *', 'Profession (Bengali) *')}
+                    </label>
+                  </div>
                   <input
                     required
                     value={newProfBn}
                     onChange={(e) => setNewProfBn(e.target.value)}
+                    onBlur={handleProfBnBlur}
                     placeholder="যেমন: আইনজীবী"
                     className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {t(lang, 'Profession (English) *', 'Profession (English) *')}
-                  </label>
+                  <div className="flex items-center justify-between gap-2 min-h-[30px] mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {t(lang, 'Profession (English)', 'Profession (English)')}
+                    </label>
+                    <TranslateButton
+                      sourceText={newProfBn}
+                      sourceLang="bn"
+                      targetLang="en"
+                      onTranslated={setNewProfEn}
+                    />
+                  </div>
                   <input
-                    required
                     value={newProfEn}
                     onChange={(e) => setNewProfEn(e.target.value)}
                     placeholder="e.g. Lawyer"
@@ -607,23 +713,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <form onSubmit={handleAddCustomField} className="space-y-3 bg-[#F8FAFC] p-4 rounded-xl border border-slate-200">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {t(lang, 'ফিল্ডের নাম (বাংলা) *', 'Field Label (Bengali) *')}
-                  </label>
+                  <div className="flex items-end min-h-[30px] mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {t(lang, 'ফিল্ডের নাম (বাংলা) *', 'Field Label (Bengali) *')}
+                    </label>
+                  </div>
                   <input
                     required
                     value={newFieldBn}
                     onChange={(e) => setNewFieldBn(e.target.value)}
+                    onBlur={handleFieldBnBlur}
                     placeholder="যেমন: জন্ম তারিখ"
                     className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {t(lang, 'Field Label (English) *', 'Field Label (English) *')}
-                  </label>
+                  <div className="flex items-center justify-between gap-2 min-h-[30px] mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {t(lang, 'Field Label (English)', 'Field Label (English)')}
+                    </label>
+                    <TranslateButton
+                      sourceText={newFieldBn}
+                      sourceLang="bn"
+                      targetLang="en"
+                      onTranslated={setNewFieldEn}
+                    />
+                  </div>
                   <input
-                    required
                     value={newFieldEn}
                     onChange={(e) => setNewFieldEn(e.target.value)}
                     placeholder="e.g. Date of Birth"
