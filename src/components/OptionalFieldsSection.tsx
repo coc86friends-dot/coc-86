@@ -6,6 +6,7 @@ import {
 } from '../types';
 import {
   BUILT_IN_OPTIONAL_FIELDS,
+  getOrderedOptionalFields,
   requestSmartTranslation,
   t,
 } from '../utils/translations';
@@ -131,6 +132,8 @@ interface OptionalFieldsSectionProps {
   lang: Language;
   hiddenBuiltInFields: BuiltInOptionalFieldKey[];
   customFields: CustomProfileField[];
+  optionalFieldOrder?: string[];
+  builtInFieldLabels?: Record<string, { labelBn: string; labelEn: string }>;
   values: OptionalFieldsState;
   cacheRef: TranslatePromiseCache;
   onChangeBuiltIn: (
@@ -152,16 +155,22 @@ export const OptionalFieldsSection: React.FC<OptionalFieldsSectionProps> = ({
   lang,
   hiddenBuiltInFields,
   customFields,
+  optionalFieldOrder = [],
+  builtInFieldLabels = {},
   values,
   cacheRef,
   onChangeBuiltIn,
   onChangeCustom,
   inputClassName,
 }) => {
-  const hiddenSet = new Set(hiddenBuiltInFields);
-  const visibleBuiltIn = BUILT_IN_OPTIONAL_FIELDS.filter((f) => !hiddenSet.has(f.key));
+  const orderedFields = getOrderedOptionalFields(
+    hiddenBuiltInFields,
+    customFields,
+    optionalFieldOrder,
+    builtInFieldLabels
+  );
 
-  if (visibleBuiltIn.length === 0 && customFields.length === 0) {
+  if (orderedFields.length === 0) {
     return null;
   }
 
@@ -204,59 +213,53 @@ export const OptionalFieldsSection: React.FC<OptionalFieldsSectionProps> = ({
   };
 
   return (
-    <>
-      {visibleBuiltIn.length > 0 && (
-        <div className="pt-4 border-t border-slate-200 space-y-3.5">
-          <h3 className="text-sm font-semibold text-[#7A1C24]">
-            {t(lang, 'পদবী ও পারিবারিক তথ্য (ঐচ্ছিক)', 'Designation & Family Details (Optional)')}
-          </h3>
-          <div className="space-y-3">
-            {visibleBuiltIn.map((meta) => {
-              const pair = getBuiltInPair(meta.key);
-              return (
-                <BilingualOptionalField
-                  key={meta.key}
-                  labelBn={meta.labelBn}
-                  labelEn={meta.labelEn}
-                  type="text"
-                  valueBn={pair.bn}
-                  valueEn={pair.en}
-                  placeholderBn={meta.placeholderBn}
-                  placeholderEn={meta.placeholderEn}
-                  inputClassName={inputClassName}
-                  onChangeBn={(val) => onChangeBuiltIn(meta.key, 'bn', val)}
-                  onChangeEn={(val) => onChangeBuiltIn(meta.key, 'en', val)}
-                  onBlurTranslate={(val) => void handleBlurBuiltIn(meta.key, val)}
-                />
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {customFields.length > 0 && (
-        <div className="pt-4 border-t border-slate-200 space-y-3.5">
-          <h3 className="text-sm font-semibold text-[#116530]">
-            {t(lang, 'অতিরিক্ত ঐচ্ছিক তথ্য', 'Additional Optional Fields')}
-          </h3>
-          <div className="space-y-3">
-            {customFields.map((field) => (
+    <div className="pt-4 border-t border-slate-200 space-y-3.5">
+      <h3 className="text-sm font-semibold text-[#7A1C24]">
+        {t(
+          lang,
+          'পদবী, পারিবারিক ও অতিরিক্ত ঐচ্ছিক তথ্য',
+          'Designation, Family & Additional Optional Details'
+        )}
+      </h3>
+      <div className="space-y-3">
+        {orderedFields.map((field) => {
+          if (field.isBuiltIn && field.builtInKey) {
+            const key = field.builtInKey;
+            const pair = getBuiltInPair(key);
+            return (
               <BilingualOptionalField
                 key={field.id}
                 labelBn={field.labelBn}
                 labelEn={field.labelEn}
-                type={field.type}
-                valueBn={values.customValues[field.id] || ''}
-                valueEn={values.customValuesEn[field.id] || ''}
+                type="text"
+                valueBn={pair.bn}
+                valueEn={pair.en}
+                placeholderBn={field.placeholderBn}
+                placeholderEn={field.placeholderEn}
                 inputClassName={inputClassName}
-                onChangeBn={(val) => onChangeCustom(field.id, 'bn', val)}
-                onChangeEn={(val) => onChangeCustom(field.id, 'en', val)}
-                onBlurTranslate={(val) => void handleBlurCustom(field.id, val)}
+                onChangeBn={(val) => onChangeBuiltIn(key, 'bn', val)}
+                onChangeEn={(val) => onChangeBuiltIn(key, 'en', val)}
+                onBlurTranslate={(val) => void handleBlurBuiltIn(key, val)}
               />
-            ))}
-          </div>
-        </div>
-      )}
-    </>
+            );
+          }
+
+          return (
+            <BilingualOptionalField
+              key={field.id}
+              labelBn={field.labelBn}
+              labelEn={field.labelEn}
+              type={field.type}
+              valueBn={values.customValues[field.id] || ''}
+              valueEn={values.customValuesEn[field.id] || ''}
+              inputClassName={inputClassName}
+              onChangeBn={(val) => onChangeCustom(field.id, 'bn', val)}
+              onChangeEn={(val) => onChangeCustom(field.id, 'en', val)}
+              onBlurTranslate={(val) => void handleBlurCustom(field.id, val)}
+            />
+          );
+        })}
+      </div>
+    </div>
   );
 };

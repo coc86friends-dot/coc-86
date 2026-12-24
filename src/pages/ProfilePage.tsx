@@ -30,6 +30,7 @@ import {
   formatWhatsAppLink,
   getInitials,
   getLocalizedFieldValue,
+  getOrderedOptionalFields,
   getProfessionLabel,
   getSafeAvatarSrc,
   PROFESSION_OPTIONS,
@@ -47,6 +48,8 @@ interface ProfilePageProps {
   professions?: ProfessionOption[];
   customFields?: CustomProfileField[];
   hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
+  optionalFieldOrder?: string[];
+  builtInFieldLabels?: Record<string, { labelBn: string; labelEn: string }>;
   onUpdateProfile: (
     updated: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
   ) => Promise<void>;
@@ -59,6 +62,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   professions = PROFESSION_OPTIONS,
   customFields = [],
   hiddenBuiltInFields = [],
+  optionalFieldOrder = [],
+  builtInFieldLabels = {},
   onUpdateProfile,
   onOpenRegister,
 }) => {
@@ -95,8 +100,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
   const viewFileInputRef = useRef<HTMLInputElement | null>(null);
   const translateCacheRef = useRef<Record<string, { source: string; promise: Promise<string> }>>({});
-
-  const hiddenSet = new Set(hiddenBuiltInFields);
 
   const handleChangeBuiltIn = (
     key: BuiltInOptionalFieldKey,
@@ -484,6 +487,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               lang={lang}
               hiddenBuiltInFields={hiddenBuiltInFields}
               customFields={customFields}
+              optionalFieldOrder={optionalFieldOrder}
+              builtInFieldLabels={builtInFieldLabels}
               values={optionalState}
               cacheRef={translateCacheRef}
               onChangeBuiltIn={handleChangeBuiltIn}
@@ -639,62 +644,48 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </div>
 
               {(() => {
-                const designationVal = hiddenSet.has('designation')
-                  ? ''
-                  : getLocalizedFieldValue(lang, profile.designation, profile.designationEn);
-                const spouseVal = hiddenSet.has('spouseName')
-                  ? ''
-                  : getLocalizedFieldValue(lang, profile.spouseName, profile.spouseNameEn);
-                const sonVal = hiddenSet.has('sonName')
-                  ? ''
-                  : getLocalizedFieldValue(lang, profile.sonName, profile.sonNameEn);
-                const daughterVal = hiddenSet.has('daughterName')
-                  ? ''
-                  : getLocalizedFieldValue(lang, profile.daughterName, profile.daughterNameEn);
-                const filledCustom = customFields
-                  .map((f) => ({
-                    field: f,
-                    value: getLocalizedFieldValue(
-                      lang,
-                      profile.customFields?.[f.id],
-                      profile.customFieldsEn?.[f.id]
-                    ),
-                  }))
+                const orderedFields = getOrderedOptionalFields(
+                  hiddenBuiltInFields,
+                  customFields,
+                  optionalFieldOrder,
+                  builtInFieldLabels
+                );
+                const filledEntries = orderedFields
+                  .map((field) => {
+                    let value = '';
+                    if (field.isBuiltIn && field.builtInKey) {
+                      const bn = profile[field.builtInKey];
+                      const en =
+                        profile[
+                          `${field.builtInKey}En` as
+                            | 'designationEn'
+                            | 'spouseNameEn'
+                            | 'sonNameEn'
+                            | 'daughterNameEn'
+                        ];
+                      value = getLocalizedFieldValue(lang, bn, en);
+                    } else {
+                      value = getLocalizedFieldValue(
+                        lang,
+                        profile.customFields?.[field.id],
+                        profile.customFieldsEn?.[field.id]
+                      );
+                    }
+                    return { field, value };
+                  })
                   .filter((item) => item.value.length > 0);
-                const hasExtended =
-                  designationVal ||
-                  spouseVal ||
-                  sonVal ||
-                  daughterVal ||
-                  filledCustom.length > 0;
-                return hasExtended ? (
-                  <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 text-sm">
-                    {designationVal && (
-                      <div className="sm:col-span-2 lg:col-span-4">
-                        <dt className="text-slate-500">{t(lang, 'পদবী / প্রতিষ্ঠান', 'Designation')}</dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900">{designationVal}</dd>
-                      </div>
-                    )}
-                    {spouseVal && (
-                      <div>
-                        <dt className="text-slate-500">{t(lang, 'স্ত্রীর নাম', 'Spouse')}</dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900">{spouseVal}</dd>
-                      </div>
-                    )}
-                    {sonVal && (
-                      <div>
-                        <dt className="text-slate-500">{t(lang, 'ছেলের নাম', 'Son')}</dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900">{sonVal}</dd>
-                      </div>
-                    )}
-                    {daughterVal && (
-                      <div>
-                        <dt className="text-slate-500">{t(lang, 'মেয়ের নাম', 'Daughter')}</dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900">{daughterVal}</dd>
-                      </div>
-                    )}
-                    {filledCustom.map(({ field, value }) => (
-                      <div key={field.id}>
+
+                return filledEntries.length > 0 ? (
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-sm">
+                    {filledEntries.map(({ field, value }) => (
+                      <div
+                        key={field.id}
+                        className={
+                          field.builtInKey === 'designation'
+                            ? 'sm:col-span-2 lg:col-span-3'
+                            : undefined
+                        }
+                      >
                         <dt className="text-slate-500">
                           {t(lang, field.labelBn, field.labelEn)}
                         </dt>

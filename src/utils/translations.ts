@@ -1,4 +1,10 @@
-import { BuiltInOptionalFieldKey, FormConfig, Language, ProfessionOption } from '../types';
+import {
+  BuiltInOptionalFieldKey,
+  CustomFieldType,
+  FormConfig,
+  Language,
+  ProfessionOption,
+} from '../types';
 
 export const BUILT_IN_OPTIONAL_FIELDS: {
   key: BuiltInOptionalFieldKey;
@@ -47,8 +53,69 @@ export const DEFAULT_FORM_CONFIG: FormConfig = {
   professions: PROFESSION_OPTIONS,
   customFields: [],
   hiddenBuiltInFields: [],
+  optionalFieldOrder: [],
+  builtInFieldLabels: {},
   creativeCategoryOrder: ['book', 'app', 'channel'],
 };
+
+export interface UnifiedOptionalField {
+  id: string;
+  isBuiltIn: boolean;
+  builtInKey?: BuiltInOptionalFieldKey;
+  labelBn: string;
+  labelEn: string;
+  type: CustomFieldType;
+  placeholderBn?: string;
+  placeholderEn?: string;
+}
+
+export function getOrderedOptionalFields(
+  hiddenBuiltInFields: BuiltInOptionalFieldKey[] = [],
+  customFields: FormConfig['customFields'] = [],
+  optionalFieldOrder: string[] = [],
+  builtInFieldLabels: Record<string, { labelBn: string; labelEn: string }> = {}
+): UnifiedOptionalField[] {
+  const hiddenSet = new Set(hiddenBuiltInFields);
+
+  const builtIns: UnifiedOptionalField[] = BUILT_IN_OPTIONAL_FIELDS
+    .filter((b) => !hiddenSet.has(b.key))
+    .map((b) => ({
+      id: b.key,
+      isBuiltIn: true,
+      builtInKey: b.key,
+      labelBn: builtInFieldLabels[b.key]?.labelBn?.trim() || b.labelBn,
+      labelEn: builtInFieldLabels[b.key]?.labelEn?.trim() || b.labelEn,
+      type: 'text',
+      placeholderBn: b.placeholderBn,
+      placeholderEn: b.placeholderEn,
+    }));
+
+  const customs: UnifiedOptionalField[] = customFields.map((c) => ({
+    id: c.id,
+    isBuiltIn: false,
+    labelBn: c.labelBn,
+    labelEn: c.labelEn,
+    type: c.type,
+  }));
+
+  const byId = new Map<string, UnifiedOptionalField>();
+  for (const item of [...builtIns, ...customs]) {
+    byId.set(item.id, item);
+  }
+
+  const ordered: UnifiedOptionalField[] = [];
+  for (const id of optionalFieldOrder) {
+    const match = byId.get(id);
+    if (match) {
+      ordered.push(match);
+      byId.delete(id);
+    }
+  }
+  for (const remaining of byId.values()) {
+    ordered.push(remaining);
+  }
+  return ordered;
+}
 
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'] as const;
 

@@ -23,6 +23,8 @@ interface RegisterPageProps {
   professions?: ProfessionOption[];
   customFields?: CustomProfileField[];
   hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
+  optionalFieldOrder?: string[];
+  builtInFieldLabels?: Record<string, { labelBn: string; labelEn: string }>;
   onSubmitProfile: (
     data: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
   ) => Promise<void>;
@@ -37,6 +39,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   professions = PROFESSION_OPTIONS,
   customFields = [],
   hiddenBuiltInFields = [],
+  optionalFieldOrder = [],
+  builtInFieldLabels = {},
   onSubmitProfile,
   onEmailRegister,
   onGoToProfile,
@@ -421,6 +425,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           lang={lang}
           hiddenBuiltInFields={hiddenBuiltInFields}
           customFields={customFields}
+          optionalFieldOrder={optionalFieldOrder}
+          builtInFieldLabels={builtInFieldLabels}
           values={optionalState}
           cacheRef={translateCacheRef}
           onChangeBuiltIn={handleChangeBuiltIn}

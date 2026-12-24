@@ -24,6 +24,7 @@ import {
   formatWhatsAppLink,
   getInitials,
   getLocalizedFieldValue,
+  getOrderedOptionalFields,
   getProfessionLabel,
   getSafeAvatarSrc,
   PROFESSION_OPTIONS,
@@ -37,6 +38,8 @@ interface DirectoryPageProps {
   professions?: ProfessionOption[];
   customFields?: CustomProfileField[];
   hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
+  optionalFieldOrder?: string[];
+  builtInFieldLabels?: Record<string, { labelBn: string; labelEn: string }>;
   canViewPrivate: boolean;
   isSignedIn: boolean;
   isSystemSuperAdmin?: boolean;
@@ -52,6 +55,8 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   professions = PROFESSION_OPTIONS,
   customFields = [],
   hiddenBuiltInFields = [],
+  optionalFieldOrder = [],
+  builtInFieldLabels = {},
   canViewPrivate,
   isSignedIn,
   isSystemSuperAdmin = false,
@@ -371,15 +376,6 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                     {getProfessionLabel(selected.profession, lang, professions)}
                   </dd>
                 </div>
-                {!hiddenSet.has('designation') &&
-                  getLocalizedFieldValue(lang, selected.designation, selected.designationEn) && (
-                    <div className="sm:col-span-2">
-                      <dt className="text-xs font-medium text-slate-500">{t(lang, 'পদবী / প্রতিষ্ঠান', 'Designation')}</dt>
-                      <dd className="text-slate-900 mt-0.5">
-                        {getLocalizedFieldValue(lang, selected.designation, selected.designationEn)}
-                      </dd>
-                    </div>
-                  )}
                 <div>
                   <dt className="text-xs font-medium text-slate-500">{t(lang, 'বর্তমান ঠিকানা', 'Current Address')}</dt>
                   <dd className="text-slate-900 mt-0.5">
@@ -406,65 +402,54 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
               </dl>
 
               {(() => {
-                const spouseVal = hiddenSet.has('spouseName')
-                  ? ''
-                  : getLocalizedFieldValue(lang, selected.spouseName, selected.spouseNameEn);
-                const sonVal = hiddenSet.has('sonName')
-                  ? ''
-                  : getLocalizedFieldValue(lang, selected.sonName, selected.sonNameEn);
-                const daughterVal = hiddenSet.has('daughterName')
-                  ? ''
-                  : getLocalizedFieldValue(lang, selected.daughterName, selected.daughterNameEn);
-                if (!spouseVal && !sonVal && !daughterVal) return null;
-                return (
-                  <div className="pt-4 border-t border-slate-200">
-                    <h3 className="text-sm font-semibold text-[#116530] mb-3">
-                      {t(lang, 'পারিবারিক তথ্য', 'Family Information')}
-                    </h3>
-                    <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-                      {spouseVal && (
-                        <div>
-                          <dt className="text-slate-500">{t(lang, 'স্ত্রীর নাম', 'Spouse')}</dt>
-                          <dd className="font-medium text-slate-900 mt-0.5">{spouseVal}</dd>
-                        </div>
-                      )}
-                      {sonVal && (
-                        <div>
-                          <dt className="text-slate-500">{t(lang, 'ছেলের নাম', 'Son')}</dt>
-                          <dd className="font-medium text-slate-900 mt-0.5">{sonVal}</dd>
-                        </div>
-                      )}
-                      {daughterVal && (
-                        <div>
-                          <dt className="text-slate-500">{t(lang, 'মেয়ের নাম', 'Daughter')}</dt>
-                          <dd className="font-medium text-slate-900 mt-0.5">{daughterVal}</dd>
-                        </div>
-                      )}
-                    </dl>
-                  </div>
+                const orderedFields = getOrderedOptionalFields(
+                  hiddenBuiltInFields,
+                  customFields,
+                  optionalFieldOrder,
+                  builtInFieldLabels
                 );
-              })()}
-
-              {(() => {
-                const filledCustom = customFields
-                  .map((f) => ({
-                    field: f,
-                    value: getLocalizedFieldValue(
-                      lang,
-                      selected.customFields?.[f.id],
-                      selected.customFieldsEn?.[f.id]
-                    ),
-                  }))
+                const filledEntries = orderedFields
+                  .map((field) => {
+                    let value = '';
+                    if (field.isBuiltIn && field.builtInKey) {
+                      const bn = selected[field.builtInKey];
+                      const en =
+                        selected[
+                          `${field.builtInKey}En` as
+                            | 'designationEn'
+                            | 'spouseNameEn'
+                            | 'sonNameEn'
+                            | 'daughterNameEn'
+                        ];
+                      value = getLocalizedFieldValue(lang, bn, en);
+                    } else {
+                      value = getLocalizedFieldValue(
+                        lang,
+                        selected.customFields?.[field.id],
+                        selected.customFieldsEn?.[field.id]
+                      );
+                    }
+                    return { field, value };
+                  })
                   .filter((item) => item.value.length > 0);
-                if (filledCustom.length === 0) return null;
+                if (filledEntries.length === 0) return null;
                 return (
                   <div className="pt-4 border-t border-slate-200">
                     <h3 className="text-sm font-semibold text-[#116530] mb-3">
-                      {t(lang, 'অতিরিক্ত তথ্য', 'Additional Information')}
+                      {t(
+                        lang,
+                        'পদবী, পারিবারিক ও অতিরিক্ত তথ্য',
+                        'Designation, Family & Additional Details'
+                      )}
                     </h3>
                     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                      {filledCustom.map(({ field, value }) => (
-                        <div key={field.id}>
+                      {filledEntries.map(({ field, value }) => (
+                        <div
+                          key={field.id}
+                          className={
+                            field.builtInKey === 'designation' ? 'sm:col-span-2' : undefined
+                          }
+                        >
                           <dt className="text-slate-500">
                             {t(lang, field.labelBn, field.labelEn)}
                           </dt>

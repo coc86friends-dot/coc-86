@@ -35,6 +35,8 @@ interface AuthPortalCardProps {
   professions?: ProfessionOption[];
   customFields?: CustomProfileField[];
   hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
+  optionalFieldOrder?: string[];
+  builtInFieldLabels?: Record<string, { labelBn: string; labelEn: string }>;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
   onGoogleSignIn: () => Promise<void>;
   onPasswordReset: (email: string) => Promise<void>;
@@ -47,6 +49,8 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
   professions = PROFESSION_OPTIONS,
   customFields = [],
   hiddenBuiltInFields = [],
+  optionalFieldOrder = [],
+  builtInFieldLabels = {},
   onEmailSignIn,
   onGoogleSignIn,
   onPasswordReset,
@@ -710,6 +714,8 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
                 lang={lang}
                 hiddenBuiltInFields={hiddenBuiltInFields}
                 customFields={customFields}
+                optionalFieldOrder={optionalFieldOrder}
+                builtInFieldLabels={builtInFieldLabels}
                 values={optionalState}
                 cacheRef={translateCacheRef}
                 onChangeBuiltIn={handleChangeBuiltIn}

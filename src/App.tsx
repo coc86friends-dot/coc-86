@@ -382,6 +382,13 @@ function MainApp() {
         const hiddenBuiltInFields = Array.isArray(data.hiddenBuiltInFields)
           ? data.hiddenBuiltInFields
           : [];
+        const optionalFieldOrder = Array.isArray(data.optionalFieldOrder)
+          ? data.optionalFieldOrder
+          : [];
+        const builtInFieldLabels =
+          data.builtInFieldLabels && typeof data.builtInFieldLabels === 'object'
+            ? data.builtInFieldLabels
+            : {};
         const creativeCategoryOrder =
           Array.isArray(data.creativeCategoryOrder) && data.creativeCategoryOrder.length > 0
             ? data.creativeCategoryOrder
@@ -390,6 +397,8 @@ function MainApp() {
           professions,
           customFields,
           hiddenBuiltInFields,
+          optionalFieldOrder,
+          builtInFieldLabels,
           creativeCategoryOrder,
           updatedAt: toIsoTimestamp(data.updatedAt),
           updatedBy: data.updatedBy,
@@ -1007,6 +1016,10 @@ function MainApp() {
         customFields: nextConfig.customFields,
         hiddenBuiltInFields:
           nextConfig.hiddenBuiltInFields ?? formConfig.hiddenBuiltInFields ?? [],
+        optionalFieldOrder:
+          nextConfig.optionalFieldOrder ?? formConfig.optionalFieldOrder ?? [],
+        builtInFieldLabels:
+          nextConfig.builtInFieldLabels ?? formConfig.builtInFieldLabels ?? {},
         creativeCategoryOrder:
           nextConfig.creativeCategoryOrder ||
           formConfig.creativeCategoryOrder ||
@@ -1029,6 +1042,8 @@ function MainApp() {
         professions: formConfig.professions,
         customFields: formConfig.customFields,
         hiddenBuiltInFields: formConfig.hiddenBuiltInFields || [],
+        optionalFieldOrder: formConfig.optionalFieldOrder || [],
+        builtInFieldLabels: formConfig.builtInFieldLabels || {},
         creativeCategoryOrder: nextOrder,
         updatedBy: user.uid,
         updatedAt: serverTimestamp(),
@@ -1771,6 +1786,8 @@ function MainApp() {
               professions={formConfig.professions}
               customFields={formConfig.customFields}
               hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
+              optionalFieldOrder={formConfig.optionalFieldOrder || []}
+              builtInFieldLabels={formConfig.builtInFieldLabels || {}}
               memberCount={liveApprovedMemberCount}
               albumCount={photoAlbums.length}
               departedCount={departedFriends.length}
@@ -1820,6 +1837,8 @@ function MainApp() {
               professions={formConfig.professions}
               customFields={formConfig.customFields}
               hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
+              optionalFieldOrder={formConfig.optionalFieldOrder || []}
+              builtInFieldLabels={formConfig.builtInFieldLabels || {}}
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
               isSystemSuperAdmin={isSystemSuperAdmin}
@@ -1903,6 +1922,8 @@ function MainApp() {
               professions={formConfig.professions}
               customFields={formConfig.customFields}
               hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
+              optionalFieldOrder={formConfig.optionalFieldOrder || []}
+              builtInFieldLabels={formConfig.builtInFieldLabels || {}}
               onSubmitProfile={handleSubmitProfile}
               onEmailRegister={handleEmailRegister}
               onGoToProfile={() => handleNavigate('profile')}
@@ -1916,6 +1937,8 @@ function MainApp() {
               professions={formConfig.professions}
               customFields={formConfig.customFields}
               hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
+              optionalFieldOrder={formConfig.optionalFieldOrder || []}
+              builtInFieldLabels={formConfig.builtInFieldLabels || {}}
               onUpdateProfile={async (updated) => {
                 if (!activeProfile) return;
                 await handleUpdateProfile(activeProfile.id, updated);

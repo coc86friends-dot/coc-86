@@ -274,10 +274,16 @@ service cloud.firestore {
       allow create, update: if isValidId(settingId) && isAdmin() &&
         settingId == 'formConfig' &&
         incoming().keys().hasAll(['professions', 'customFields', 'updatedAt', 'updatedBy']) &&
-        incoming().keys().hasOnly(['professions', 'customFields', 'hiddenBuiltInFields', 'creativeCategoryOrder', 'updatedAt', 'updatedBy']) &&
+        incoming().keys().hasOnly([
+          'professions', 'customFields', 'hiddenBuiltInFields',
+          'optionalFieldOrder', 'builtInFieldLabels', 'creativeCategoryOrder',
+          'updatedAt', 'updatedBy'
+        ]) &&
         incoming().professions is list && incoming().professions.size() <= 100 &&
         incoming().customFields is list && incoming().customFields.size() <= 50 &&
         (!('hiddenBuiltInFields' in incoming()) || (incoming().hiddenBuiltInFields is list && incoming().hiddenBuiltInFields.size() <= 10)) &&
+        (!('optionalFieldOrder' in incoming()) || (incoming().optionalFieldOrder is list && incoming().optionalFieldOrder.size() <= 100)) &&
+        (!('builtInFieldLabels' in incoming()) || (incoming().builtInFieldLabels is map && incoming().builtInFieldLabels.size() <= 20)) &&
         (!('creativeCategoryOrder' in incoming()) || (incoming().creativeCategoryOrder is list && incoming().creativeCategoryOrder.size() <= 10)) &&
         incoming().updatedAt == request.time &&
         incoming().updatedBy == request.auth.uid;

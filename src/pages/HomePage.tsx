@@ -32,6 +32,8 @@ interface HomePageProps {
   professions?: ProfessionOption[];
   customFields?: CustomProfileField[];
   hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
+  optionalFieldOrder?: string[];
+  builtInFieldLabels?: Record<string, { labelBn: string; labelEn: string }>;
   memberCount: number;
   albumCount: number;
   departedCount: number;
@@ -63,6 +65,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   professions,
   customFields,
   hiddenBuiltInFields,
+  optionalFieldOrder,
+  builtInFieldLabels,
   memberCount,
   albumCount,
   departedCount,
@@ -198,6 +202,8 @@ export const HomePage: React.FC<HomePageProps> = ({
           professions={professions}
           customFields={customFields}
           hiddenBuiltInFields={hiddenBuiltInFields}
+          optionalFieldOrder={optionalFieldOrder}
+          builtInFieldLabels={builtInFieldLabels}
           onEmailSignIn={onEmailSignIn}
           onGoogleSignIn={onGoogleSignIn}
           onPasswordReset={onPasswordReset}

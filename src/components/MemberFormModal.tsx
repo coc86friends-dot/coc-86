@@ -33,6 +33,8 @@ interface MemberFormModalProps {
   professions: ProfessionOption[];
   customFields: CustomProfileField[];
   hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
+  optionalFieldOrder?: string[];
+  builtInFieldLabels?: Record<string, { labelBn: string; labelEn: string }>;
   onClose: () => void;
   onSave: (data: AdminMemberFormData) => Promise<void>;
 }
@@ -44,6 +46,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   professions,
   customFields,
   hiddenBuiltInFields = [],
+  optionalFieldOrder = [],
+  builtInFieldLabels = {},
   onClose,
   onSave,
 }) => {
@@ -481,6 +485,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             lang={lang}
             hiddenBuiltInFields={hiddenBuiltInFields}
             customFields={customFields}
+            optionalFieldOrder={optionalFieldOrder}
+            builtInFieldLabels={builtInFieldLabels}
             values={optionalState}
             cacheRef={translateCacheRef}
             onChangeBuiltIn={handleChangeBuiltIn}

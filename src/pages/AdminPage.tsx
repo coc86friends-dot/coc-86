@@ -16,6 +16,8 @@ import {
   Briefcase,
   ListPlus,
   AlertTriangle,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import {
   AdminNotification,
@@ -29,7 +31,13 @@ import {
   ProfessionOption,
   SiteConfig,
 } from '../types';
-import { BUILT_IN_OPTIONAL_FIELDS, requestSmartTranslation, t } from '../utils/translations';
+import {
+  BUILT_IN_OPTIONAL_FIELDS,
+  getOrderedOptionalFields,
+  requestSmartTranslation,
+  t,
+  UnifiedOptionalField,
+} from '../utils/translations';
 import { TranslateButton } from '../components/PWAInstallBanner';
 import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
 
@@ -114,6 +122,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [newFieldType, setNewFieldType] = useState<CustomFieldType>('text');
   const [fieldBusy, setFieldBusy] = useState(false);
   const fieldTranslatePromiseRef = useRef<{ source: string; promise: Promise<string> } | null>(null);
+
+  // Inline Edit states for Optional Profile Fields (built-in & custom)
+  const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
+  const [editFieldBn, setEditFieldBn] = useState('');
+  const [editFieldEn, setEditFieldEn] = useState('');
+  const [editFieldType, setEditFieldType] = useState<CustomFieldType>('text');
+  const editFieldTranslatePromiseRef = useRef<{ source: string; promise: Promise<string> } | null>(
+    null
+  );
 
   const pending = members.filter((m) => m.approvalStatus === 'pending');
   const approved = members.filter((m) => m.approvalStatus === 'approved');
@@ -277,9 +294,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       if (!labelEn) return;
       const id = `cf_${Date.now()}`;
       const nextField: CustomProfileField = { id, labelBn, labelEn, type: newFieldType };
+      const currentOrderedIds = getOrderedOptionalFields(
+        formConfig.hiddenBuiltInFields || [],
+        formConfig.customFields,
+        formConfig.optionalFieldOrder || [],
+        formConfig.builtInFieldLabels || {}
+      ).map((f) => f.id);
       await onSaveFormConfig({
         ...formConfig,
         customFields: [...formConfig.customFields, nextField],
+        optionalFieldOrder: [...currentOrderedIds, id],
       });
       setNewFieldBn('');
       setNewFieldEn('');
@@ -300,7 +324,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setFieldBusy(true);
     try {
       const next = formConfig.customFields.filter((f) => f.id !== id);
-      await onSaveFormConfig({ ...formConfig, customFields: next });
+      const nextOrder = (formConfig.optionalFieldOrder || []).filter((fid) => fid !== id);
+      await onSaveFormConfig({
+        ...formConfig,
+        customFields: next,
+        optionalFieldOrder: nextOrder,
+      });
+      if (editingFieldId === id) {
+        setEditingFieldId(null);
+      }
       setStatusMsg(t(lang, 'ঐচ্ছিক ফিল্ডটি সরানো হয়েছে।', 'Custom field removed.'));
     } finally {
       setFieldBusy(false);
@@ -313,6 +345,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       const current = formConfig.hiddenBuiltInFields || [];
       const next = current.includes(key) ? current : [...current, key];
       await onSaveFormConfig({ ...formConfig, hiddenBuiltInFields: next });
+      if (editingFieldId === key) {
+        setEditingFieldId(null);
+      }
       setStatusMsg(
         t(
           lang,
@@ -333,6 +368,124 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       setStatusMsg(
         t(lang, 'ডিফল্ট ঐচ্ছিক ফিল্ডটি পুনরায় যুক্ত করা হয়েছে।', 'Default optional field restored.')
       );
+    } finally {
+      setFieldBusy(false);
+    }
+  };
+
+  const translateEditFieldIfBlank = async (bnSource: string): Promise<string> => {
+    const trimmed = bnSource.trim();
+    if (!trimmed) return '';
+    if (editFieldTranslatePromiseRef.current?.source === trimmed) {
+      return editFieldTranslatePromiseRef.current.promise;
+    }
+    const promise = requestSmartTranslation(trimmed, 'bn', 'en');
+    editFieldTranslatePromiseRef.current = { source: trimmed, promise };
+    try {
+      const translated = await promise;
+      return translated.trim();
+    } finally {
+      if (editFieldTranslatePromiseRef.current?.promise === promise) {
+        editFieldTranslatePromiseRef.current = null;
+      }
+    }
+  };
+
+  const startEditField = (field: UnifiedOptionalField) => {
+    setEditingFieldId(field.id);
+    setEditFieldBn(field.labelBn);
+    setEditFieldEn(field.labelEn);
+    setEditFieldType(field.type);
+    editFieldTranslatePromiseRef.current = null;
+  };
+
+  const cancelEditField = () => {
+    setEditingFieldId(null);
+    setEditFieldBn('');
+    setEditFieldEn('');
+    setEditFieldType('text');
+    editFieldTranslatePromiseRef.current = null;
+  };
+
+  const handleEditFieldBnBlur = async () => {
+    const bn = editFieldBn.trim();
+    if (!bn || editFieldEn.trim()) return;
+    try {
+      const translated = await translateEditFieldIfBlank(bn);
+      if (translated) {
+        setEditFieldEn((prev) => (prev.trim() ? prev : translated));
+      }
+    } catch {
+      // Fallback happens on Save click
+    }
+  };
+
+  const handleSaveEditedField = async (field: UnifiedOptionalField) => {
+    const labelBn = editFieldBn.trim();
+    if (!labelBn) return;
+    setFieldBusy(true);
+    try {
+      let labelEn = editFieldEn.trim();
+      if (!labelEn) {
+        try {
+          labelEn = await translateEditFieldIfBlank(labelBn);
+          if (labelEn) setEditFieldEn(labelEn);
+        } catch {
+          setStatusMsg(
+            t(
+              lang,
+              'স্বয়ংক্রিয় ইংরেজি অনুবাদ সম্পন্ন হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন বা ইংরেজিতে লিখুন।',
+              'Auto-translation to English failed. Please try again or type the English label.'
+            )
+          );
+          return;
+        }
+      }
+      if (!labelEn) return;
+
+      if (field.isBuiltIn && field.builtInKey) {
+        await onSaveFormConfig({
+          ...formConfig,
+          builtInFieldLabels: {
+            ...(formConfig.builtInFieldLabels || {}),
+            [field.builtInKey]: { labelBn, labelEn },
+          },
+        });
+      } else {
+        await onSaveFormConfig({
+          ...formConfig,
+          customFields: formConfig.customFields.map((f) =>
+            f.id === field.id ? { ...f, labelBn, labelEn, type: editFieldType } : f
+          ),
+        });
+      }
+      cancelEditField();
+      setStatusMsg(
+        t(
+          lang,
+          'ফিল্ডের শিরোনাম ও তথ্য সফলভাবে হালনাগাদ হয়েছে। সদস্যদের পূর্বের তথ্য সুরক্ষিত আছে।',
+          'Field label updated successfully. Existing member data remains intact.'
+        )
+      );
+    } finally {
+      setFieldBusy(false);
+    }
+  };
+
+  const handleMoveOptionalField = async (
+    orderedFields: UnifiedOptionalField[],
+    index: number,
+    direction: -1 | 1
+  ) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= orderedFields.length) return;
+    const ids = orderedFields.map((f) => f.id);
+    const [moved] = ids.splice(index, 1);
+    ids.splice(targetIndex, 0, moved);
+    setFieldBusy(true);
+    try {
+      await onSaveFormConfig({ ...formConfig, optionalFieldOrder: ids });
+      setStatusMsg(t(lang, 'ফিল্ডের ক্রম সফলভাবে সংরক্ষিত হয়েছে।', 'Field order saved successfully.'));
     } finally {
       setFieldBusy(false);
     }
@@ -807,12 +960,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
             {(() => {
               const hiddenSet = new Set(formConfig.hiddenBuiltInFields || []);
-              const activeBuiltIn = BUILT_IN_OPTIONAL_FIELDS.filter((f) => !hiddenSet.has(f.key));
+              const orderedFields = getOrderedOptionalFields(
+                formConfig.hiddenBuiltInFields || [],
+                formConfig.customFields,
+                formConfig.optionalFieldOrder || [],
+                formConfig.builtInFieldLabels || {}
+              );
               const removedBuiltIn = BUILT_IN_OPTIONAL_FIELDS.filter((f) => hiddenSet.has(f.key));
 
               return (
                 <div className="space-y-3">
-                  {activeBuiltIn.length === 0 && formConfig.customFields.length === 0 ? (
+                  {orderedFields.length === 0 ? (
                     <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-sm text-slate-500">
                       {t(
                         lang,
@@ -822,76 +980,215 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
-                      {activeBuiltIn.map((field) => (
-                        <div
-                          key={field.key}
-                          className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold text-slate-900">{field.labelBn}</span>
-                              <span className="text-slate-500 text-sm">({field.labelEn})</span>
-                              <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-50 text-[#116530] border border-emerald-200">
-                                {t(lang, 'ডিফল্ট', 'Default')}
-                              </span>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={fieldBusy}
-                            onClick={() => handleRemoveBuiltInField(field.key)}
-                            aria-label={`Remove ${field.labelEn}`}
-                            title={t(lang, 'সব ফর্ম থেকে মুছে ফেলুন', 'Remove from all forms')}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ))}
+                      {orderedFields.map((field, idx) => {
+                        const isEditingThis = editingFieldId === field.id;
+                        const labelOverrides = formConfig.builtInFieldLabels || {};
+                        const displayBn =
+                          field.isBuiltIn && field.builtInKey
+                            ? labelOverrides[field.builtInKey]?.labelBn?.trim() || field.labelBn
+                            : field.labelBn;
+                        const displayEn =
+                          field.isBuiltIn && field.builtInKey
+                            ? labelOverrides[field.builtInKey]?.labelEn?.trim() || field.labelEn
+                            : field.labelEn;
 
-                      {formConfig.customFields.map((field) => (
-                        <div
-                          key={field.id}
-                          className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold text-slate-900">{field.labelBn}</span>
-                              <span className="text-slate-500 text-sm">({field.labelEn})</span>
-                              <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[#0F294A]/10 text-[#0F294A]">
-                                {field.type}
-                              </span>
+                        if (isEditingThis) {
+                          return (
+                            <div
+                              key={field.id}
+                              className="p-4 bg-[#F8FAFC] space-y-3 border-l-4 border-[#0F294A]"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-[#0F294A] uppercase tracking-wide">
+                                  {field.isBuiltIn
+                                    ? t(lang, 'ডিফল্ট ফিল্ড এডিট করুন', 'Edit Default Field')
+                                    : t(lang, 'কাস্টম ফিল্ড এডিট করুন', 'Edit Custom Field')}
+                                </span>
+                                <span className="text-[11px] font-mono text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200">
+                                  {field.id}
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                    {t(lang, 'ফিল্ডের নাম (বাংলা) *', 'Field Label (Bengali) *')}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={editFieldBn}
+                                    onChange={(e) => setEditFieldBn(e.target.value)}
+                                    onBlur={handleEditFieldBnBlur}
+                                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0F294A]"
+                                  />
+                                </div>
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label className="block text-xs font-semibold text-slate-700">
+                                      {t(lang, 'ফিল্ডের নাম (ইংরেজি)', 'Field Label (English)')}
+                                    </label>
+                                    <TranslateButton
+                                      sourceText={editFieldBn}
+                                      sourceLang="bn"
+                                      targetLang="en"
+                                      onTranslated={(translated) => setEditFieldEn(translated)}
+                                    />
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={editFieldEn}
+                                    onChange={(e) => setEditFieldEn(e.target.value)}
+                                    placeholder={t(
+                                      lang,
+                                      'ফাঁকা রাখলে স্বয়ংক্রিয়ভাবে অনুবাদ হবে',
+                                      'Leave blank to auto-translate'
+                                    )}
+                                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0F294A]"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-semibold text-slate-700">
+                                    {t(lang, 'ফিল্ডের ধরন:', 'Field Type:')}
+                                  </span>
+                                  {field.isBuiltIn ? (
+                                    <span className="text-xs font-bold uppercase px-2.5 py-1 rounded bg-emerald-50 text-[#116530] border border-emerald-200">
+                                      {t(lang, 'টেক্সট (ডিফল্ট)', 'Text (Default)')}
+                                    </span>
+                                  ) : (
+                                    <select
+                                      value={editFieldType}
+                                      onChange={(e) => setEditFieldType(e.target.value as CustomFieldType)}
+                                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium"
+                                    >
+                                      <option value="text">{t(lang, 'টেক্সট (Text)', 'Text')}</option>
+                                      <option value="number">{t(lang, 'সংখ্যা (Number)', 'Number')}</option>
+                                      <option value="date">{t(lang, 'তারিখ (Date)', 'Date')}</option>
+                                    </select>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={fieldBusy}
+                                    onClick={cancelEditField}
+                                    className="px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {t(lang, 'বাতিল', 'Cancel')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={fieldBusy || !editFieldBn.trim()}
+                                    onClick={() => handleSaveEditedField(field)}
+                                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    {t(lang, 'সেভ করুন', 'Save')}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={field.id}
+                            className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
+                          >
+                            <div className="min-w-0 flex items-center gap-3">
+                              <div className="flex flex-col gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={fieldBusy || idx === 0}
+                                  onClick={() => handleMoveOptionalField(orderedFields, idx, -1)}
+                                  aria-label={t(lang, 'উপরে নিন', 'Move up')}
+                                  title={t(lang, 'উপরে নিন', 'Move up')}
+                                  className="p-0.5 rounded text-slate-500 hover:text-[#0F294A] hover:bg-slate-200 cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={fieldBusy || idx === orderedFields.length - 1}
+                                  onClick={() => handleMoveOptionalField(orderedFields, idx, 1)}
+                                  aria-label={t(lang, 'নিচে নিন', 'Move down')}
+                                  title={t(lang, 'নিচে নিন', 'Move down')}
+                                  className="p-0.5 rounded text-slate-500 hover:text-[#0F294A] hover:bg-slate-200 cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-slate-900">{displayBn}</span>
+                                  <span className="text-slate-500 text-sm">({displayEn})</span>
+                                  {field.isBuiltIn ? (
+                                    <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-50 text-[#116530] border border-emerald-200">
+                                      {t(lang, 'ডিফল্ট', 'Default')}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[#0F294A]/10 text-[#0F294A]">
+                                      {field.type}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={fieldBusy}
+                                onClick={() => startEditField(field)}
+                                aria-label={`Edit ${displayEn}`}
+                                title={t(lang, 'শিরোনাম ও তথ্য এডিট করুন', 'Edit label & details')}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-[#0F294A] hover:bg-slate-200/70 cursor-pointer disabled:opacity-40"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={fieldBusy}
+                                onClick={() =>
+                                  field.isBuiltIn && field.builtInKey
+                                    ? handleRemoveBuiltInField(field.builtInKey)
+                                    : handleRemoveCustomField(field.id)
+                                }
+                                aria-label={`Remove ${displayEn}`}
+                                title={t(lang, 'সব ফর্ম থেকে মুছে ফেলুন', 'Remove from all forms')}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            disabled={fieldBusy}
-                            onClick={() => handleRemoveCustomField(field.id)}
-                            aria-label={`Remove ${field.labelEn}`}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
                   {removedBuiltIn.length > 0 && (
                     <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2 pt-1">
                       <span>{t(lang, 'মুছে ফেলা ডিফল্ট ফিল্ড:', 'Removed default fields:')}</span>
-                      {removedBuiltIn.map((field) => (
-                        <button
-                          key={field.key}
-                          type="button"
-                          disabled={fieldBusy}
-                          onClick={() => handleRestoreBuiltInField(field.key)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer disabled:opacity-50"
-                        >
-                          <span>{field.labelBn}</span>
-                          <span className="text-[#116530]">+</span>
-                        </button>
-                      ))}
+                      {removedBuiltIn.map((field) => {
+                        const override = formConfig.builtInFieldLabels?.[field.key];
+                        return (
+                          <button
+                            key={field.key}
+                            type="button"
+                            disabled={fieldBusy}
+                            onClick={() => handleRestoreBuiltInField(field.key)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer disabled:opacity-50"
+                          >
+                            <span>{override?.labelBn?.trim() || field.labelBn}</span>
+                            <span className="text-[#116530]">+</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1200,6 +1497,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           professions={formConfig.professions}
           customFields={formConfig.customFields}
           hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
+          optionalFieldOrder={formConfig.optionalFieldOrder || []}
+          builtInFieldLabels={formConfig.builtInFieldLabels || {}}
           onClose={() => setShowAddMemberModal(false)}
           onSave={async (data) => {
             await onAddMemberByAdmin(data);
@@ -1223,6 +1522,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           professions={formConfig.professions}
           customFields={formConfig.customFields}
           hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
+          optionalFieldOrder={formConfig.optionalFieldOrder || []}
+          builtInFieldLabels={formConfig.builtInFieldLabels || {}}
           onClose={() => setEditingMember(null)}
           onSave={async (data) => {
             await onUpdateMemberByAdmin(editingMember.id, data);

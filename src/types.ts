@@ -35,6 +35,8 @@ export interface FormConfig {
   professions: ProfessionOption[];
   customFields: CustomProfileField[];
   hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
+  optionalFieldOrder?: string[];
+  builtInFieldLabels?: Record<string, { labelBn: string; labelEn: string }>;
   creativeCategoryOrder?: CreativeCategory[];
   updatedAt?: string;
   updatedBy?: string;
