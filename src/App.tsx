@@ -379,6 +379,9 @@ function MainApp() {
             ? data.professions
             : DEFAULT_FORM_CONFIG.professions;
         const customFields = Array.isArray(data.customFields) ? data.customFields : [];
+        const hiddenBuiltInFields = Array.isArray(data.hiddenBuiltInFields)
+          ? data.hiddenBuiltInFields
+          : [];
         const creativeCategoryOrder =
           Array.isArray(data.creativeCategoryOrder) && data.creativeCategoryOrder.length > 0
             ? data.creativeCategoryOrder
@@ -386,6 +389,7 @@ function MainApp() {
         setFormConfig({
           professions,
           customFields,
+          hiddenBuiltInFields,
           creativeCategoryOrder,
           updatedAt: toIsoTimestamp(data.updatedAt),
           updatedBy: data.updatedBy,
@@ -768,11 +772,17 @@ function MainApp() {
         permanentDistrict: payload.permanentDistrict,
         permanentCountry: payload.permanentCountry,
         profession: payload.profession,
-        designation: '',
-        spouseName: '',
-        sonName: '',
-        daughterName: '',
+        designation: payload.designation || '',
+        designationEn: payload.designationEn || '',
+        spouseName: payload.spouseName || '',
+        spouseNameEn: payload.spouseNameEn || '',
+        sonName: payload.sonName || '',
+        sonNameEn: payload.sonNameEn || '',
+        daughterName: payload.daughterName || '',
+        daughterNameEn: payload.daughterNameEn || '',
         photoUrl: '',
+        customFields: payload.customFields || {},
+        customFieldsEn: payload.customFieldsEn || {},
         approvalStatus: 'pending',
         role: 'member',
         createdAt: serverTimestamp(),
@@ -907,10 +917,16 @@ function MainApp() {
         permanentCountry: data.permanentCountry,
         profession: data.profession,
         designation: data.designation || '',
+        designationEn: data.designationEn || '',
         spouseName: data.spouseName || '',
+        spouseNameEn: data.spouseNameEn || '',
         sonName: data.sonName || '',
+        sonNameEn: data.sonNameEn || '',
         daughterName: data.daughterName || '',
+        daughterNameEn: data.daughterNameEn || '',
         photoUrl: data.photoUrl || '',
+        customFields: data.customFields || {},
+        customFieldsEn: data.customFieldsEn || {},
         approvalStatus: 'pending',
         role: 'member',
         createdAt: serverTimestamp(),
@@ -964,11 +980,16 @@ function MainApp() {
         permanentCountry: patch.permanentCountry,
         profession: patch.profession,
         designation: patch.designation || '',
+        designationEn: patch.designationEn || '',
         spouseName: patch.spouseName || '',
+        spouseNameEn: patch.spouseNameEn || '',
         sonName: patch.sonName || '',
+        sonNameEn: patch.sonNameEn || '',
         daughterName: patch.daughterName || '',
+        daughterNameEn: patch.daughterNameEn || '',
         photoUrl: patch.photoUrl || '',
         customFields: patch.customFields || {},
+        customFieldsEn: patch.customFieldsEn || {},
         updatedAt: serverTimestamp(),
       });
       showToast(t(lang, 'প্রোফাইল সফলভাবে আপডেট হয়েছে।', 'Profile updated successfully.'));
@@ -984,6 +1005,8 @@ function MainApp() {
       await setDoc(doc(db, 'appSettings', 'formConfig'), {
         professions: nextConfig.professions,
         customFields: nextConfig.customFields,
+        hiddenBuiltInFields:
+          nextConfig.hiddenBuiltInFields ?? formConfig.hiddenBuiltInFields ?? [],
         creativeCategoryOrder:
           nextConfig.creativeCategoryOrder ||
           formConfig.creativeCategoryOrder ||
@@ -1005,6 +1028,7 @@ function MainApp() {
       await setDoc(doc(db, 'appSettings', 'formConfig'), {
         professions: formConfig.professions,
         customFields: formConfig.customFields,
+        hiddenBuiltInFields: formConfig.hiddenBuiltInFields || [],
         creativeCategoryOrder: nextOrder,
         updatedBy: user.uid,
         updatedAt: serverTimestamp(),
@@ -1039,11 +1063,16 @@ function MainApp() {
         permanentCountry: data.permanentCountry,
         profession: data.profession,
         designation: data.designation || '',
+        designationEn: data.designationEn || '',
         spouseName: data.spouseName || '',
+        spouseNameEn: data.spouseNameEn || '',
         sonName: data.sonName || '',
+        sonNameEn: data.sonNameEn || '',
         daughterName: data.daughterName || '',
+        daughterNameEn: data.daughterNameEn || '',
         photoUrl: data.photoUrl || '',
         customFields: data.customFields || {},
+        customFieldsEn: data.customFieldsEn || {},
         approvalStatus: 'approved',
         role,
         memberCode: assignedCode,
@@ -1084,11 +1113,16 @@ function MainApp() {
         permanentCountry: data.permanentCountry,
         profession: data.profession,
         designation: data.designation || '',
+        designationEn: data.designationEn || '',
         spouseName: data.spouseName || '',
+        spouseNameEn: data.spouseNameEn || '',
         sonName: data.sonName || '',
+        sonNameEn: data.sonNameEn || '',
         daughterName: data.daughterName || '',
+        daughterNameEn: data.daughterNameEn || '',
         photoUrl: data.photoUrl || '',
         customFields: data.customFields || {},
+        customFieldsEn: data.customFieldsEn || {},
         updatedAt: serverTimestamp(),
       });
       showToast(t(lang, 'সদস্যের প্রোফাইল আপডেট হয়েছে।', 'Member profile updated.'));
@@ -1735,6 +1769,8 @@ function MainApp() {
               siteConfig={siteConfig}
               notices={notices}
               professions={formConfig.professions}
+              customFields={formConfig.customFields}
+              hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
               memberCount={liveApprovedMemberCount}
               albumCount={photoAlbums.length}
               departedCount={departedFriends.length}
@@ -1783,6 +1819,7 @@ function MainApp() {
               members={members}
               professions={formConfig.professions}
               customFields={formConfig.customFields}
+              hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
               isSystemSuperAdmin={isSystemSuperAdmin}
@@ -1864,6 +1901,8 @@ function MainApp() {
               defaultEmail={user?.email || ''}
               isSignedIn={!!user}
               professions={formConfig.professions}
+              customFields={formConfig.customFields}
+              hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
               onSubmitProfile={handleSubmitProfile}
               onEmailRegister={handleEmailRegister}
               onGoToProfile={() => handleNavigate('profile')}
@@ -1876,6 +1915,7 @@ function MainApp() {
               profile={activeProfile}
               professions={formConfig.professions}
               customFields={formConfig.customFields}
+              hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
               onUpdateProfile={async (updated) => {
                 if (!activeProfile) return;
                 await handleUpdateProfile(activeProfile.id, updated);

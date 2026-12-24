@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Camera, Save, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import {
   BloodGroup,
+  BuiltInOptionalFieldKey,
   CustomProfileField,
   Language,
   MemberProfile,
@@ -14,6 +15,11 @@ import {
   getSafeAvatarSrc,
   t,
 } from '../utils/translations';
+import {
+  OptionalFieldsSection,
+  OptionalFieldsState,
+  resolveOptionalFieldsBeforeSave,
+} from './OptionalFieldsSection';
 
 export type AdminMemberFormData = Omit<
   MemberProfile,
@@ -26,6 +32,7 @@ interface MemberFormModalProps {
   member?: MemberProfile | null;
   professions: ProfessionOption[];
   customFields: CustomProfileField[];
+  hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
   onClose: () => void;
   onSave: (data: AdminMemberFormData) => Promise<void>;
 }
@@ -36,6 +43,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   member,
   professions,
   customFields,
+  hiddenBuiltInFields = [],
   onClose,
   onSave,
 }) => {
@@ -56,20 +64,55 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     member?.permanentCountry || 'Bangladesh'
   );
   const [profession, setProfession] = useState<string>(member?.profession || defaultProf);
-  const [designation, setDesignation] = useState(member?.designation || '');
-  const [spouseName, setSpouseName] = useState(member?.spouseName || '');
-  const [sonName, setSonName] = useState(member?.sonName || '');
-  const [daughterName, setDaughterName] = useState(member?.daughterName || '');
   const [photoUrl, setPhotoUrl] = useState(member?.photoUrl || '');
-  const [customValues, setCustomValues] = useState<Record<string, string>>(
-    () => ({ ...(member?.customFields || {}) })
-  );
+  const [optionalState, setOptionalState] = useState<OptionalFieldsState>(() => ({
+    designation: member?.designation || '',
+    designationEn: member?.designationEn || '',
+    spouseName: member?.spouseName || '',
+    spouseNameEn: member?.spouseNameEn || '',
+    sonName: member?.sonName || '',
+    sonNameEn: member?.sonNameEn || '',
+    daughterName: member?.daughterName || '',
+    daughterNameEn: member?.daughterNameEn || '',
+    customValues: { ...(member?.customFields || {}) },
+    customValuesEn: { ...(member?.customFieldsEn || {}) },
+  }));
 
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const translateCacheRef = useRef<Record<string, { source: string; promise: Promise<string> }>>({});
+
+  const handleChangeBuiltIn = (
+    key: BuiltInOptionalFieldKey,
+    langKey: 'bn' | 'en',
+    val: string,
+    onlyIfEmpty?: boolean
+  ) => {
+    const fieldProp =
+      langKey === 'bn'
+        ? key
+        : (`${key}En` as 'designationEn' | 'spouseNameEn' | 'sonNameEn' | 'daughterNameEn');
+    setOptionalState((prev) => {
+      if (onlyIfEmpty && prev[fieldProp].trim()) return prev;
+      return { ...prev, [fieldProp]: val };
+    });
+  };
+
+  const handleChangeCustom = (
+    fieldId: string,
+    langKey: 'bn' | 'en',
+    val: string,
+    onlyIfEmpty?: boolean
+  ) => {
+    const mapKey = langKey === 'bn' ? 'customValues' : 'customValuesEn';
+    setOptionalState((prev) => {
+      if (onlyIfEmpty && (prev[mapKey][fieldId] || '').trim()) return prev;
+      return { ...prev, [mapKey]: { ...prev[mapKey], [fieldId]: val } };
+    });
+  };
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -117,14 +160,14 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       return;
     }
 
-    const cleanedCustom: Record<string, string> = {};
-    for (const [key, val] of Object.entries(customValues)) {
-      const trimmed = (val || '').trim();
-      if (trimmed) cleanedCustom[key] = trimmed;
-    }
-
     setSaving(true);
     try {
+      const resolvedOptional = await resolveOptionalFieldsBeforeSave(
+        translateCacheRef,
+        optionalState,
+        hiddenBuiltInFields,
+        customFields
+      );
       await onSave({
         fullNameBn: fullNameBn.trim(),
         fullNameEn: fullNameEn.trim(),
@@ -137,12 +180,17 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
         permanentDistrict: permanentDistrict.trim(),
         permanentCountry: permanentCountry.trim(),
         profession: profession.trim() || defaultProf,
-        designation: designation.trim(),
-        spouseName: spouseName.trim(),
-        sonName: sonName.trim(),
-        daughterName: daughterName.trim(),
+        designation: resolvedOptional.designation,
+        designationEn: resolvedOptional.designationEn,
+        spouseName: resolvedOptional.spouseName,
+        spouseNameEn: resolvedOptional.spouseNameEn,
+        sonName: resolvedOptional.sonName,
+        sonNameEn: resolvedOptional.sonNameEn,
+        daughterName: resolvedOptional.daughterName,
+        daughterNameEn: resolvedOptional.daughterNameEn,
         photoUrl: photoUrl.trim(),
-        customFields: cleanedCustom,
+        customFields: resolvedOptional.customFields,
+        customFieldsEn: resolvedOptional.customFieldsEn,
       });
       onClose();
     } catch (err) {
@@ -428,89 +476,16 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             </div>
           </div>
 
-          {/* Optional Details */}
-          <div className="pt-4 border-t border-slate-200 space-y-4">
-            <h3 className="text-sm font-semibold text-[#7A1C24]">
-              {t(lang, 'পদবী ও পারিবারিক তথ্য (ঐচ্ছিক)', 'Designation & Family Details (Optional)')}
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="md:col-span-2">
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  {t(lang, 'পদবী / প্রতিষ্ঠান', 'Designation / Organization')}
-                </label>
-                <input
-                  type="text"
-                  value={designation}
-                  onChange={(e) => setDesignation(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  {t(lang, 'স্ত্রীর নাম', "Spouse's Name")}
-                </label>
-                <input
-                  type="text"
-                  value={spouseName}
-                  onChange={(e) => setSpouseName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  {t(lang, 'ছেলের নাম', "Son's Name")}
-                </label>
-                <input
-                  type="text"
-                  value={sonName}
-                  onChange={(e) => setSonName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  {t(lang, 'মেয়ের নাম', "Daughter's Name")}
-                </label>
-                <input
-                  type="text"
-                  value={daughterName}
-                  onChange={(e) => setDaughterName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Dynamic Custom Optional Fields */}
-          {customFields.length > 0 && (
-            <div className="pt-4 border-t border-slate-200 space-y-4">
-              <h3 className="text-sm font-semibold text-[#116530]">
-                {t(lang, 'অতিরিক্ত ঐচ্ছিক তথ্য', 'Additional Optional Fields')}
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {customFields.map((field) => (
-                  <div key={field.id}>
-                    <label className="block text-sm font-semibold text-slate-700 mb-1">
-                      {lang === 'bn'
-                        ? `${field.labelBn}${field.labelEn ? ` (${field.labelEn})` : ''}`
-                        : `${field.labelEn}${field.labelBn ? ` (${field.labelBn})` : ''}`}
-                    </label>
-                    <input
-                      type={field.type}
-                      value={customValues[field.id] || ''}
-                      onChange={(e) =>
-                        setCustomValues((prev) => ({ ...prev, [field.id]: e.target.value }))
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* Optional Details (Built-in & Custom Paired Bengali/English Inputs) */}
+          <OptionalFieldsSection
+            lang={lang}
+            hiddenBuiltInFields={hiddenBuiltInFields}
+            customFields={customFields}
+            values={optionalState}
+            cacheRef={translateCacheRef}
+            onChangeBuiltIn={handleChangeBuiltIn}
+            onChangeCustom={handleChangeCustom}
+          />
 
           {/* Footer Buttons */}
           <div className="pt-4 border-t border-slate-200 flex justify-end gap-3">

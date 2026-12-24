@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
   AdminNotification,
+  BuiltInOptionalFieldKey,
   CustomFieldType,
   CustomProfileField,
   FormConfig,
@@ -28,7 +29,7 @@ import {
   ProfessionOption,
   SiteConfig,
 } from '../types';
-import { requestSmartTranslation, t } from '../utils/translations';
+import { BUILT_IN_OPTIONAL_FIELDS, requestSmartTranslation, t } from '../utils/translations';
 import { TranslateButton } from '../components/PWAInstallBanner';
 import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
 
@@ -301,6 +302,37 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       const next = formConfig.customFields.filter((f) => f.id !== id);
       await onSaveFormConfig({ ...formConfig, customFields: next });
       setStatusMsg(t(lang, 'ঐচ্ছিক ফিল্ডটি সরানো হয়েছে।', 'Custom field removed.'));
+    } finally {
+      setFieldBusy(false);
+    }
+  };
+
+  const handleRemoveBuiltInField = async (key: BuiltInOptionalFieldKey) => {
+    setFieldBusy(true);
+    try {
+      const current = formConfig.hiddenBuiltInFields || [];
+      const next = current.includes(key) ? current : [...current, key];
+      await onSaveFormConfig({ ...formConfig, hiddenBuiltInFields: next });
+      setStatusMsg(
+        t(
+          lang,
+          'ডিফল্ট ঐচ্ছিক ফিল্ডটি সব ফর্ম থেকে স্থায়ীভাবে সরানো হয়েছে।',
+          'Default optional field removed from all forms.'
+        )
+      );
+    } finally {
+      setFieldBusy(false);
+    }
+  };
+
+  const handleRestoreBuiltInField = async (key: BuiltInOptionalFieldKey) => {
+    setFieldBusy(true);
+    try {
+      const next = (formConfig.hiddenBuiltInFields || []).filter((k) => k !== key);
+      await onSaveFormConfig({ ...formConfig, hiddenBuiltInFields: next });
+      setStatusMsg(
+        t(lang, 'ডিফল্ট ঐচ্ছিক ফিল্ডটি পুনরায় যুক্ত করা হয়েছে।', 'Default optional field restored.')
+      );
     } finally {
       setFieldBusy(false);
     }
@@ -773,43 +805,98 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             </form>
 
-            {formConfig.customFields.length === 0 ? (
-              <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-sm text-slate-500">
-                {t(
-                  lang,
-                  'এখনো কোনো অতিরিক্ত ঐচ্ছিক ফিল্ড যোগ করা হয়নি।',
-                  'No custom optional fields added yet.'
-                )}
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
-                {formConfig.customFields.map((field) => (
-                  <div
-                    key={field.id}
-                    className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-slate-900">{field.labelBn}</span>
-                        <span className="text-slate-500 text-sm">({field.labelEn})</span>
-                        <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[#0F294A]/10 text-[#0F294A]">
-                          {field.type}
-                        </span>
-                      </div>
+            {(() => {
+              const hiddenSet = new Set(formConfig.hiddenBuiltInFields || []);
+              const activeBuiltIn = BUILT_IN_OPTIONAL_FIELDS.filter((f) => !hiddenSet.has(f.key));
+              const removedBuiltIn = BUILT_IN_OPTIONAL_FIELDS.filter((f) => hiddenSet.has(f.key));
+
+              return (
+                <div className="space-y-3">
+                  {activeBuiltIn.length === 0 && formConfig.customFields.length === 0 ? (
+                    <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-sm text-slate-500">
+                      {t(
+                        lang,
+                        'বর্তমানে কোনো সক্রিয় ঐচ্ছিক ফিল্ড নেই।',
+                        'No active optional fields right now.'
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      disabled={fieldBusy}
-                      onClick={() => handleRemoveCustomField(field.id)}
-                      aria-label={`Remove ${field.labelEn}`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ) : (
+                    <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+                      {activeBuiltIn.map((field) => (
+                        <div
+                          key={field.key}
+                          className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-slate-900">{field.labelBn}</span>
+                              <span className="text-slate-500 text-sm">({field.labelEn})</span>
+                              <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-50 text-[#116530] border border-emerald-200">
+                                {t(lang, 'ডিফল্ট', 'Default')}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={fieldBusy}
+                            onClick={() => handleRemoveBuiltInField(field.key)}
+                            aria-label={`Remove ${field.labelEn}`}
+                            title={t(lang, 'সব ফর্ম থেকে মুছে ফেলুন', 'Remove from all forms')}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+
+                      {formConfig.customFields.map((field) => (
+                        <div
+                          key={field.id}
+                          className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-slate-900">{field.labelBn}</span>
+                              <span className="text-slate-500 text-sm">({field.labelEn})</span>
+                              <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[#0F294A]/10 text-[#0F294A]">
+                                {field.type}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={fieldBusy}
+                            onClick={() => handleRemoveCustomField(field.id)}
+                            aria-label={`Remove ${field.labelEn}`}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {removedBuiltIn.length > 0 && (
+                    <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2 pt-1">
+                      <span>{t(lang, 'মুছে ফেলা ডিফল্ট ফিল্ড:', 'Removed default fields:')}</span>
+                      {removedBuiltIn.map((field) => (
+                        <button
+                          key={field.key}
+                          type="button"
+                          disabled={fieldBusy}
+                          onClick={() => handleRestoreBuiltInField(field.key)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer disabled:opacity-50"
+                        >
+                          <span>{field.labelBn}</span>
+                          <span className="text-[#116530]">+</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </section>
         </div>
       )}
@@ -1112,6 +1199,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           mode="create"
           professions={formConfig.professions}
           customFields={formConfig.customFields}
+          hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
           onClose={() => setShowAddMemberModal(false)}
           onSave={async (data) => {
             await onAddMemberByAdmin(data);
@@ -1134,6 +1222,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           member={editingMember}
           professions={formConfig.professions}
           customFields={formConfig.customFields}
+          hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
           onClose={() => setEditingMember(null)}
           onSave={async (data) => {
             await onUpdateMemberByAdmin(editingMember.id, data);

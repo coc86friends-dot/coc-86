@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   BloodGroup,
+  BuiltInOptionalFieldKey,
   CustomProfileField,
   Language,
   MemberProfile,
@@ -28,17 +29,24 @@ import {
   compressImageToDataUrl,
   formatWhatsAppLink,
   getInitials,
+  getLocalizedFieldValue,
   getProfessionLabel,
   getSafeAvatarSrc,
   PROFESSION_OPTIONS,
   t,
 } from '../utils/translations';
+import {
+  OptionalFieldsSection,
+  OptionalFieldsState,
+  resolveOptionalFieldsBeforeSave,
+} from '../components/OptionalFieldsSection';
 
 interface ProfilePageProps {
   lang: Language;
   profile: MemberProfile | null;
   professions?: ProfessionOption[];
   customFields?: CustomProfileField[];
+  hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
   onUpdateProfile: (
     updated: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
   ) => Promise<void>;
@@ -50,6 +58,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   profile,
   professions = PROFESSION_OPTIONS,
   customFields = [],
+  hiddenBuiltInFields = [],
   onUpdateProfile,
   onOpenRegister,
 }) => {
@@ -68,18 +77,55 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [permanentDistrict, setPermanentDistrict] = useState(profile?.permanentDistrict || 'Chattogram');
   const [permanentCountry, setPermanentCountry] = useState(profile?.permanentCountry || 'Bangladesh');
   const [profession, setProfession] = useState<string>(profile?.profession || professions[0]?.value || 'Service Holder');
-  const [designation, setDesignation] = useState(profile?.designation || '');
-  const [spouseName, setSpouseName] = useState(profile?.spouseName || '');
-  const [sonName, setSonName] = useState(profile?.sonName || '');
-  const [daughterName, setDaughterName] = useState(profile?.daughterName || '');
   const [photoUrl, setPhotoUrl] = useState(profile?.photoUrl || '');
-  const [customValues, setCustomValues] = useState<Record<string, string>>(
-    () => ({ ...(profile?.customFields || {}) })
-  );
+  const [optionalState, setOptionalState] = useState<OptionalFieldsState>(() => ({
+    designation: profile?.designation || '',
+    designationEn: profile?.designationEn || '',
+    spouseName: profile?.spouseName || '',
+    spouseNameEn: profile?.spouseNameEn || '',
+    sonName: profile?.sonName || '',
+    sonNameEn: profile?.sonNameEn || '',
+    daughterName: profile?.daughterName || '',
+    daughterNameEn: profile?.daughterNameEn || '',
+    customValues: { ...(profile?.customFields || {}) },
+    customValuesEn: { ...(profile?.customFieldsEn || {}) },
+  }));
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
   const viewFileInputRef = useRef<HTMLInputElement | null>(null);
+  const translateCacheRef = useRef<Record<string, { source: string; promise: Promise<string> }>>({});
+
+  const hiddenSet = new Set(hiddenBuiltInFields);
+
+  const handleChangeBuiltIn = (
+    key: BuiltInOptionalFieldKey,
+    langKey: 'bn' | 'en',
+    val: string,
+    onlyIfEmpty?: boolean
+  ) => {
+    const fieldProp =
+      langKey === 'bn'
+        ? key
+        : (`${key}En` as 'designationEn' | 'spouseNameEn' | 'sonNameEn' | 'daughterNameEn');
+    setOptionalState((prev) => {
+      if (onlyIfEmpty && prev[fieldProp].trim()) return prev;
+      return { ...prev, [fieldProp]: val };
+    });
+  };
+
+  const handleChangeCustom = (
+    fieldId: string,
+    langKey: 'bn' | 'en',
+    val: string,
+    onlyIfEmpty?: boolean
+  ) => {
+    const mapKey = langKey === 'bn' ? 'customValues' : 'customValuesEn';
+    setOptionalState((prev) => {
+      if (onlyIfEmpty && (prev[mapKey][fieldId] || '').trim()) return prev;
+      return { ...prev, [mapKey]: { ...prev[mapKey], [fieldId]: val } };
+    });
+  };
 
   const handlePhotoFileChange = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -107,11 +153,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           permanentCountry: profile.permanentCountry,
           profession: profile.profession,
           designation: profile.designation || '',
+          designationEn: profile.designationEn || '',
           spouseName: profile.spouseName || '',
+          spouseNameEn: profile.spouseNameEn || '',
           sonName: profile.sonName || '',
+          sonNameEn: profile.sonNameEn || '',
           daughterName: profile.daughterName || '',
+          daughterNameEn: profile.daughterNameEn || '',
           photoUrl: compressed,
           customFields: profile.customFields || {},
+          customFieldsEn: profile.customFieldsEn || {},
         });
         setSavedMsg(true);
       }
@@ -141,12 +192,19 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setPermanentDistrict(profile.permanentDistrict);
     setPermanentCountry(profile.permanentCountry);
     setProfession(profile.profession);
-    setDesignation(profile.designation || '');
-    setSpouseName(profile.spouseName || '');
-    setSonName(profile.sonName || '');
-    setDaughterName(profile.daughterName || '');
     setPhotoUrl(profile.photoUrl || '');
-    setCustomValues({ ...(profile.customFields || {}) });
+    setOptionalState({
+      designation: profile.designation || '',
+      designationEn: profile.designationEn || '',
+      spouseName: profile.spouseName || '',
+      spouseNameEn: profile.spouseNameEn || '',
+      sonName: profile.sonName || '',
+      sonNameEn: profile.sonNameEn || '',
+      daughterName: profile.daughterName || '',
+      daughterNameEn: profile.daughterNameEn || '',
+      customValues: { ...(profile.customFields || {}) },
+      customValuesEn: { ...(profile.customFieldsEn || {}) },
+    });
     setSavedMsg(false);
     setEditing(true);
   };
@@ -155,11 +213,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
-      const cleanedCustom: Record<string, string> = {};
-      for (const [k, v] of Object.entries(customValues)) {
-        const trimmed = (v || '').trim();
-        if (trimmed) cleanedCustom[k] = trimmed;
-      }
+      const resolvedOptional = await resolveOptionalFieldsBeforeSave(
+        translateCacheRef,
+        optionalState,
+        hiddenBuiltInFields,
+        customFields
+      );
       await onUpdateProfile({
         fullNameBn: fullNameBn.trim(),
         fullNameEn: fullNameEn.trim(),
@@ -172,12 +231,17 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         permanentDistrict: permanentDistrict.trim(),
         permanentCountry: permanentCountry.trim(),
         profession,
-        designation: designation.trim(),
-        spouseName: spouseName.trim(),
-        sonName: sonName.trim(),
-        daughterName: daughterName.trim(),
+        designation: resolvedOptional.designation,
+        designationEn: resolvedOptional.designationEn,
+        spouseName: resolvedOptional.spouseName,
+        spouseNameEn: resolvedOptional.spouseNameEn,
+        sonName: resolvedOptional.sonName,
+        sonNameEn: resolvedOptional.sonNameEn,
+        daughterName: resolvedOptional.daughterName,
+        daughterNameEn: resolvedOptional.daughterNameEn,
         photoUrl: photoUrl.trim(),
-        customFields: cleanedCustom,
+        customFields: resolvedOptional.customFields,
+        customFieldsEn: resolvedOptional.customFieldsEn,
       });
       setEditing(false);
       setSavedMsg(true);
@@ -397,97 +461,35 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
 
           {/* Section 2: Extended Optional Profile Details */}
           <div className="pt-6 border-t border-slate-200 space-y-5">
-            <h3 className="text-base font-semibold text-[#7A1C24]">
-              {t(lang, 'অতিরিক্ত তথ্য (ছবি, পদবী ও পরিবার — ঐচ্ছিক)', 'Extended Details (Photo, Designation & Family — Optional)')}
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="md:col-span-2">
-                <label className="block text-sm font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                  <Camera className="w-4 h-4 text-[#116530]" />
-                  {t(lang, 'অথবা ছবির সরাসরি লিংক দিন (ঐচ্ছিক)', 'Or Paste a Photo URL (Optional)')}
-                </label>
-                <input
-                  type="url"
-                  value={photoUrl.startsWith('data:') ? '' : photoUrl}
-                  onChange={(e) => setPhotoUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
-                />
-                {photoUrl.startsWith('data:') && (
-                  <p className="text-xs text-[#116530] mt-1">
-                    {t(lang, 'গ্যালারি থেকে আপলোড করা ছবি সংরক্ষণের জন্য প্রস্তুত।', 'Uploaded gallery photo is ready to save.')}
-                  </p>
-                )}
-              </div>
-
-              <div className="md:col-span-2">
-                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                  {t(lang, 'পদবী / প্রতিষ্ঠান (Designation)', 'Designation / Organization')}
-                </label>
-                <input
-                  type="text"
-                  value={designation}
-                  onChange={(e) => setDesignation(e.target.value)}
-                  placeholder={t(lang, 'যেমন: অধ্যাপক, পরিচালক...', 'e.g. Professor, Director...')}
-                  className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                  {t(lang, 'স্ত্রীর নাম (Spouse’s Name)', "Spouse's Name")}
-                </label>
-                <input
-                  type="text"
-                  value={spouseName}
-                  onChange={(e) => setSpouseName(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                  {t(lang, 'ছেলের নাম (Son’s Name)', "Son's Name")}
-                </label>
-                <input
-                  type="text"
-                  value={sonName}
-                  onChange={(e) => setSonName(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
-                />
-              </div>
-
-              <div className="md:col-span-2">
-                <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                  {t(lang, 'মেয়ের নাম (Daughter’s Name)', "Daughter's Name")}
-                </label>
-                <input
-                  type="text"
-                  value={daughterName}
-                  onChange={(e) => setDaughterName(e.target.value)}
-                  className="w-full md:w-1/2 px-4 py-2.5 rounded-lg border border-slate-300 text-base"
-                />
-              </div>
-
-              {customFields.map((field) => (
-                <div key={field.id}>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                    {lang === 'bn'
-                      ? `${field.labelBn}${field.labelEn ? ` (${field.labelEn})` : ''}`
-                      : `${field.labelEn}${field.labelBn ? ` (${field.labelBn})` : ''}`}
-                  </label>
-                  <input
-                    type={field.type}
-                    value={customValues[field.id] || ''}
-                    onChange={(e) =>
-                      setCustomValues((prev) => ({ ...prev, [field.id]: e.target.value }))
-                    }
-                    className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
-                  />
-                </div>
-              ))}
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-[#116530]" />
+                {t(lang, 'অথবা ছবির সরাসরি লিংক দিন (ঐচ্ছিক)', 'Or Paste a Photo URL (Optional)')}
+              </label>
+              <input
+                type="url"
+                value={photoUrl.startsWith('data:') ? '' : photoUrl}
+                onChange={(e) => setPhotoUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
+              />
+              {photoUrl.startsWith('data:') && (
+                <p className="text-xs text-[#116530] mt-1">
+                  {t(lang, 'গ্যালারি থেকে আপলোড করা ছবি সংরক্ষণের জন্য প্রস্তুত।', 'Uploaded gallery photo is ready to save.')}
+                </p>
+              )}
             </div>
+
+            <OptionalFieldsSection
+              lang={lang}
+              hiddenBuiltInFields={hiddenBuiltInFields}
+              customFields={customFields}
+              values={optionalState}
+              cacheRef={translateCacheRef}
+              onChangeBuiltIn={handleChangeBuiltIn}
+              onChangeCustom={handleChangeCustom}
+              inputClassName="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
+            />
           </div>
 
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
@@ -637,48 +639,67 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </div>
 
               {(() => {
-                const filledCustom = customFields.filter(
-                  (f) => profile.customFields?.[f.id] && profile.customFields[f.id].trim()
-                );
+                const designationVal = hiddenSet.has('designation')
+                  ? ''
+                  : getLocalizedFieldValue(lang, profile.designation, profile.designationEn);
+                const spouseVal = hiddenSet.has('spouseName')
+                  ? ''
+                  : getLocalizedFieldValue(lang, profile.spouseName, profile.spouseNameEn);
+                const sonVal = hiddenSet.has('sonName')
+                  ? ''
+                  : getLocalizedFieldValue(lang, profile.sonName, profile.sonNameEn);
+                const daughterVal = hiddenSet.has('daughterName')
+                  ? ''
+                  : getLocalizedFieldValue(lang, profile.daughterName, profile.daughterNameEn);
+                const filledCustom = customFields
+                  .map((f) => ({
+                    field: f,
+                    value: getLocalizedFieldValue(
+                      lang,
+                      profile.customFields?.[f.id],
+                      profile.customFieldsEn?.[f.id]
+                    ),
+                  }))
+                  .filter((item) => item.value.length > 0);
                 const hasExtended =
-                  profile.designation ||
-                  profile.spouseName ||
-                  profile.sonName ||
-                  profile.daughterName ||
+                  designationVal ||
+                  spouseVal ||
+                  sonVal ||
+                  daughterVal ||
                   filledCustom.length > 0;
                 return hasExtended ? (
                   <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 text-sm">
-                    {profile.designation && (
+                    {designationVal && (
                       <div className="sm:col-span-2 lg:col-span-4">
                         <dt className="text-slate-500">{t(lang, 'পদবী / প্রতিষ্ঠান', 'Designation')}</dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.designation}</dd>
+                        <dd className="mt-0.5 text-base font-medium text-slate-900">{designationVal}</dd>
                       </div>
                     )}
-                    {profile.spouseName && (
+                    {spouseVal && (
                       <div>
                         <dt className="text-slate-500">{t(lang, 'স্ত্রীর নাম', 'Spouse')}</dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.spouseName}</dd>
+                        <dd className="mt-0.5 text-base font-medium text-slate-900">{spouseVal}</dd>
                       </div>
                     )}
-                    {profile.sonName && (
+                    {sonVal && (
                       <div>
                         <dt className="text-slate-500">{t(lang, 'ছেলের নাম', 'Son')}</dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.sonName}</dd>
+                        <dd className="mt-0.5 text-base font-medium text-slate-900">{sonVal}</dd>
                       </div>
                     )}
-                    {profile.daughterName && (
+                    {daughterVal && (
                       <div>
                         <dt className="text-slate-500">{t(lang, 'মেয়ের নাম', 'Daughter')}</dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.daughterName}</dd>
+                        <dd className="mt-0.5 text-base font-medium text-slate-900">{daughterVal}</dd>
                       </div>
                     )}
-                    {filledCustom.map((field) => (
+                    {filledCustom.map(({ field, value }) => (
                       <div key={field.id}>
                         <dt className="text-slate-500">
                           {t(lang, field.labelBn, field.labelEn)}
                         </dt>
                         <dd className="mt-0.5 text-base font-medium text-slate-900">
-                          {profile.customFields?.[field.id]}
+                          {value}
                         </dd>
                       </div>
                     ))}

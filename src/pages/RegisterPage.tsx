@@ -1,14 +1,28 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { CheckCircle2, Info } from 'lucide-react';
-import { BloodGroup, Language, MemberProfile, ProfessionOption } from '../types';
+import {
+  BloodGroup,
+  BuiltInOptionalFieldKey,
+  CustomProfileField,
+  Language,
+  MemberProfile,
+  ProfessionOption,
+} from '../types';
 import { BLOOD_GROUPS, PROFESSION_OPTIONS, t } from '../utils/translations';
 import { EmailRegisterPayload } from '../components/AuthPortalCard';
+import {
+  OptionalFieldsSection,
+  OptionalFieldsState,
+  resolveOptionalFieldsBeforeSave,
+} from '../components/OptionalFieldsSection';
 
 interface RegisterPageProps {
   lang: Language;
   defaultEmail?: string;
   isSignedIn: boolean;
   professions?: ProfessionOption[];
+  customFields?: CustomProfileField[];
+  hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
   onSubmitProfile: (
     data: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
   ) => Promise<void>;
@@ -21,6 +35,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   defaultEmail = '',
   isSignedIn,
   professions = PROFESSION_OPTIONS,
+  customFields = [],
+  hiddenBuiltInFields = [],
   onSubmitProfile,
   onEmailRegister,
   onGoToProfile,
@@ -37,9 +53,51 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [permanentDistrict, setPermanentDistrict] = useState('Chattogram');
   const [permanentCountry, setPermanentCountry] = useState('Bangladesh');
   const [profession, setProfession] = useState<string>(professions[0]?.value || 'Service Holder');
+  const [optionalState, setOptionalState] = useState<OptionalFieldsState>({
+    designation: '',
+    designationEn: '',
+    spouseName: '',
+    spouseNameEn: '',
+    sonName: '',
+    sonNameEn: '',
+    daughterName: '',
+    daughterNameEn: '',
+    customValues: {},
+    customValuesEn: {},
+  });
+  const translateCacheRef = useRef<Record<string, { source: string; promise: Promise<string> }>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleChangeBuiltIn = (
+    key: BuiltInOptionalFieldKey,
+    langKey: 'bn' | 'en',
+    val: string,
+    onlyIfEmpty?: boolean
+  ) => {
+    const fieldProp =
+      langKey === 'bn'
+        ? key
+        : (`${key}En` as 'designationEn' | 'spouseNameEn' | 'sonNameEn' | 'daughterNameEn');
+    setOptionalState((prev) => {
+      if (onlyIfEmpty && prev[fieldProp].trim()) return prev;
+      return { ...prev, [fieldProp]: val };
+    });
+  };
+
+  const handleChangeCustom = (
+    fieldId: string,
+    langKey: 'bn' | 'en',
+    val: string,
+    onlyIfEmpty?: boolean
+  ) => {
+    const mapKey = langKey === 'bn' ? 'customValues' : 'customValuesEn';
+    setOptionalState((prev) => {
+      if (onlyIfEmpty && (prev[mapKey][fieldId] || '').trim()) return prev;
+      return { ...prev, [mapKey]: { ...prev[mapKey], [fieldId]: val } };
+    });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,6 +124,12 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     }
     setSubmitting(true);
     try {
+      const resolvedOptional = await resolveOptionalFieldsBeforeSave(
+        translateCacheRef,
+        optionalState,
+        hiddenBuiltInFields,
+        customFields
+      );
       const baseData = {
         fullNameBn: fullNameBn.trim(),
         fullNameEn: fullNameEn.trim(),
@@ -78,6 +142,16 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
         permanentDistrict: permanentDistrict.trim(),
         permanentCountry: permanentCountry.trim(),
         profession,
+        designation: resolvedOptional.designation,
+        designationEn: resolvedOptional.designationEn,
+        spouseName: resolvedOptional.spouseName,
+        spouseNameEn: resolvedOptional.spouseNameEn,
+        sonName: resolvedOptional.sonName,
+        sonNameEn: resolvedOptional.sonNameEn,
+        daughterName: resolvedOptional.daughterName,
+        daughterNameEn: resolvedOptional.daughterNameEn,
+        customFields: resolvedOptional.customFields,
+        customFieldsEn: resolvedOptional.customFieldsEn,
       };
       if (!isSignedIn) {
         await onEmailRegister({ ...baseData, password });
@@ -341,6 +415,17 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
             ))}
           </select>
         </div>
+
+        {/* Optional Fields (Built-in & Custom Paired Bengali/English Inputs) */}
+        <OptionalFieldsSection
+          lang={lang}
+          hiddenBuiltInFields={hiddenBuiltInFields}
+          customFields={customFields}
+          values={optionalState}
+          cacheRef={translateCacheRef}
+          onChangeBuiltIn={handleChangeBuiltIn}
+          onChangeCustom={handleChangeCustom}
+        />
 
         <div className="pt-4 flex justify-end">
           <button

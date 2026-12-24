@@ -25,9 +25,16 @@ export interface CustomProfileField {
   type: CustomFieldType;
 }
 
+export type BuiltInOptionalFieldKey =
+  | 'designation'
+  | 'spouseName'
+  | 'sonName'
+  | 'daughterName';
+
 export interface FormConfig {
   professions: ProfessionOption[];
   customFields: CustomProfileField[];
+  hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
   creativeCategoryOrder?: CreativeCategory[];
   updatedAt?: string;
   updatedBy?: string;
@@ -89,11 +96,16 @@ export interface MemberProfile {
   permanentCountry: string;
   profession: ProfessionKey;
   designation?: string;
+  designationEn?: string;
   spouseName?: string;
+  spouseNameEn?: string;
   sonName?: string;
+  sonNameEn?: string;
   daughterName?: string;
+  daughterNameEn?: string;
   photoUrl?: string;
   customFields?: Record<string, string>;
+  customFieldsEn?: Record<string, string>;
   approvalStatus: ApprovalStatus;
   role: MemberRole;
   memberCode?: string;

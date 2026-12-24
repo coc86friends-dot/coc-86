@@ -1,4 +1,37 @@
-import { FormConfig, Language, ProfessionOption } from '../types';
+import { BuiltInOptionalFieldKey, FormConfig, Language, ProfessionOption } from '../types';
+
+export const BUILT_IN_OPTIONAL_FIELDS: {
+  key: BuiltInOptionalFieldKey;
+  labelBn: string;
+  labelEn: string;
+  placeholderBn?: string;
+  placeholderEn?: string;
+  fullWidth?: boolean;
+}[] = [
+  {
+    key: 'designation',
+    labelBn: 'পদবী / প্রতিষ্ঠান',
+    labelEn: 'Designation / Organization',
+    placeholderBn: 'যেমন: অধ্যাপক, পরিচালক...',
+    placeholderEn: 'e.g. Professor, Director...',
+    fullWidth: true,
+  },
+  {
+    key: 'spouseName',
+    labelBn: 'স্ত্রীর নাম',
+    labelEn: "Spouse's Name",
+  },
+  {
+    key: 'sonName',
+    labelBn: 'ছেলের নাম',
+    labelEn: "Son's Name",
+  },
+  {
+    key: 'daughterName',
+    labelBn: 'মেয়ের নাম',
+    labelEn: "Daughter's Name",
+  },
+];
 
 export const PROFESSION_OPTIONS: ProfessionOption[] = [
   { value: 'Doctor', en: 'Doctor', bn: 'চিকিৎসক' },
@@ -13,6 +46,7 @@ export const PROFESSION_OPTIONS: ProfessionOption[] = [
 export const DEFAULT_FORM_CONFIG: FormConfig = {
   professions: PROFESSION_OPTIONS,
   customFields: [],
+  hiddenBuiltInFields: [],
   creativeCategoryOrder: ['book', 'app', 'channel'],
 };
 
@@ -34,6 +68,17 @@ export function getProfessionLabel(
 
 export function t(lang: Language, bn: string, en: string): string {
   return lang === 'bn' ? bn : en;
+}
+
+export function getLocalizedFieldValue(
+  lang: Language,
+  bnVal?: string,
+  enVal?: string
+): string {
+  const bn = (bnVal || '').trim();
+  const en = (enVal || '').trim();
+  if (lang === 'en') return en || bn;
+  return bn || en;
 }
 
 export function isValidSafeUrl(url: string): boolean {

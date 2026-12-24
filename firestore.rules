@@ -120,8 +120,9 @@ service cloud.firestore {
           'ownerUid', 'fullNameEn', 'fullNameBn', 'nickname', 'whatsapp', 'email',
           'bloodGroup', 'currentDistrict', 'currentCountry',
           'permanentDistrict', 'permanentCountry', 'profession',
-          'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
-          'customFields',
+          'designation', 'designationEn', 'spouseName', 'spouseNameEn',
+          'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl',
+          'customFields', 'customFieldsEn',
           'approvalStatus', 'role', 'memberCode', 'isSample', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerUid) &&
@@ -137,12 +138,17 @@ service cloud.firestore {
         isStr(data.permanentCountry, 1, 100) &&
         isStr(data.profession, 1, 100) &&
         isOptStr(data, 'designation', 150) &&
+        isOptStr(data, 'designationEn', 150) &&
         isOptStr(data, 'spouseName', 150) &&
+        isOptStr(data, 'spouseNameEn', 150) &&
         isOptStr(data, 'sonName', 150) &&
+        isOptStr(data, 'sonNameEn', 150) &&
         isOptStr(data, 'daughterName', 150) &&
+        isOptStr(data, 'daughterNameEn', 150) &&
         isOptStr(data, 'photoUrl', 150000) &&
         isOptStr(data, 'memberCode', 24) &&
         (!('customFields' in data) || (data.customFields is map && data.customFields.size() <= 50)) &&
+        (!('customFieldsEn' in data) || (data.customFieldsEn is map && data.customFieldsEn.size() <= 50)) &&
         data.approvalStatus in ['pending', 'approved', 'rejected'] &&
         data.role in ['member', 'assistant_admin', 'super_admin'] &&
         (!('isSample' in data) || data.isSample is bool) &&
@@ -268,9 +274,10 @@ service cloud.firestore {
       allow create, update: if isValidId(settingId) && isAdmin() &&
         settingId == 'formConfig' &&
         incoming().keys().hasAll(['professions', 'customFields', 'updatedAt', 'updatedBy']) &&
-        incoming().keys().hasOnly(['professions', 'customFields', 'creativeCategoryOrder', 'updatedAt', 'updatedBy']) &&
+        incoming().keys().hasOnly(['professions', 'customFields', 'hiddenBuiltInFields', 'creativeCategoryOrder', 'updatedAt', 'updatedBy']) &&
         incoming().professions is list && incoming().professions.size() <= 100 &&
         incoming().customFields is list && incoming().customFields.size() <= 50 &&
+        (!('hiddenBuiltInFields' in incoming()) || (incoming().hiddenBuiltInFields is list && incoming().hiddenBuiltInFields.size() <= 10)) &&
         (!('creativeCategoryOrder' in incoming()) || (incoming().creativeCategoryOrder is list && incoming().creativeCategoryOrder.size() <= 10)) &&
         incoming().updatedAt == request.time &&
         incoming().updatedBy == request.auth.uid;
@@ -324,8 +331,9 @@ service cloud.firestore {
             'fullNameEn', 'fullNameBn', 'nickname', 'whatsapp', 'email',
             'bloodGroup', 'currentDistrict', 'currentCountry',
             'permanentDistrict', 'permanentCountry', 'profession',
-            'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
-            'customFields', 'approvalStatus', 'memberCode', 'updatedAt'
+            'designation', 'designationEn', 'spouseName', 'spouseNameEn',
+            'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl',
+            'customFields', 'customFieldsEn', 'approvalStatus', 'memberCode', 'updatedAt'
           ])
         ) ||
         (
@@ -336,8 +344,9 @@ service cloud.firestore {
             'fullNameEn', 'fullNameBn', 'nickname', 'whatsapp', 'email',
             'bloodGroup', 'currentDistrict', 'currentCountry',
             'permanentDistrict', 'permanentCountry', 'profession',
-            'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
-            'customFields', 'updatedAt'
+            'designation', 'designationEn', 'spouseName', 'spouseNameEn',
+            'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl',
+            'customFields', 'customFieldsEn', 'updatedAt'
           ])
         )
       );

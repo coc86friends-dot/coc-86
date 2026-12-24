@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Mail,
   Lock,
@@ -9,8 +9,20 @@ import {
   EyeOff,
   AlertCircle,
 } from 'lucide-react';
-import { BloodGroup, Language, MemberProfile, ProfessionOption } from '../types';
+import {
+  BloodGroup,
+  BuiltInOptionalFieldKey,
+  CustomProfileField,
+  Language,
+  MemberProfile,
+  ProfessionOption,
+} from '../types';
 import { BLOOD_GROUPS, PROFESSION_OPTIONS, t } from '../utils/translations';
+import {
+  OptionalFieldsSection,
+  OptionalFieldsState,
+  resolveOptionalFieldsBeforeSave,
+} from './OptionalFieldsSection';
 
 export interface EmailRegisterPayload
   extends Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'> {
@@ -21,6 +33,8 @@ interface AuthPortalCardProps {
   lang: Language;
   defaultTab?: 'login' | 'register';
   professions?: ProfessionOption[];
+  customFields?: CustomProfileField[];
+  hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
   onEmailSignIn: (email: string, password: string) => Promise<void>;
   onGoogleSignIn: () => Promise<void>;
   onPasswordReset: (email: string) => Promise<void>;
@@ -31,6 +45,8 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
   lang,
   defaultTab = 'login',
   professions = PROFESSION_OPTIONS,
+  customFields = [],
+  hiddenBuiltInFields = [],
   onEmailSignIn,
   onGoogleSignIn,
   onPasswordReset,
@@ -58,10 +74,52 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
   const [permanentDistrict, setPermanentDistrict] = useState('Chattogram');
   const [permanentCountry, setPermanentCountry] = useState('Bangladesh');
   const [profession, setProfession] = useState<string>(professions[0]?.value || 'Service Holder');
+  const [optionalState, setOptionalState] = useState<OptionalFieldsState>({
+    designation: '',
+    designationEn: '',
+    spouseName: '',
+    spouseNameEn: '',
+    sonName: '',
+    sonNameEn: '',
+    daughterName: '',
+    daughterNameEn: '',
+    customValues: {},
+    customValuesEn: {},
+  });
+  const translateCacheRef = useRef<Record<string, { source: string; promise: Promise<string> }>>({});
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [regSuccess, setRegSuccess] = useState(false);
+
+  const handleChangeBuiltIn = (
+    key: BuiltInOptionalFieldKey,
+    langKey: 'bn' | 'en',
+    val: string,
+    onlyIfEmpty?: boolean
+  ) => {
+    const fieldProp =
+      langKey === 'bn'
+        ? key
+        : (`${key}En` as 'designationEn' | 'spouseNameEn' | 'sonNameEn' | 'daughterNameEn');
+    setOptionalState((prev) => {
+      if (onlyIfEmpty && prev[fieldProp].trim()) return prev;
+      return { ...prev, [fieldProp]: val };
+    });
+  };
+
+  const handleChangeCustom = (
+    fieldId: string,
+    langKey: 'bn' | 'en',
+    val: string,
+    onlyIfEmpty?: boolean
+  ) => {
+    const mapKey = langKey === 'bn' ? 'customValues' : 'customValuesEn';
+    setOptionalState((prev) => {
+      if (onlyIfEmpty && (prev[mapKey][fieldId] || '').trim()) return prev;
+      return { ...prev, [mapKey]: { ...prev[mapKey], [fieldId]: val } };
+    });
+  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,6 +202,12 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
     }
     setBusy(true);
     try {
+      const resolvedOptional = await resolveOptionalFieldsBeforeSave(
+        translateCacheRef,
+        optionalState,
+        hiddenBuiltInFields,
+        customFields
+      );
       await onEmailRegister({
         fullNameBn: fullNameBn.trim(),
         fullNameEn: fullNameEn.trim(),
@@ -157,6 +221,16 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
         permanentDistrict: permanentDistrict.trim(),
         permanentCountry: permanentCountry.trim(),
         profession,
+        designation: resolvedOptional.designation,
+        designationEn: resolvedOptional.designationEn,
+        spouseName: resolvedOptional.spouseName,
+        spouseNameEn: resolvedOptional.spouseNameEn,
+        sonName: resolvedOptional.sonName,
+        sonNameEn: resolvedOptional.sonNameEn,
+        daughterName: resolvedOptional.daughterName,
+        daughterNameEn: resolvedOptional.daughterNameEn,
+        customFields: resolvedOptional.customFields,
+        customFieldsEn: resolvedOptional.customFieldsEn,
       });
       setRegSuccess(true);
     } catch (err) {
@@ -630,6 +704,17 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
                   />
                 </div>
               </div>
+
+              {/* Optional Fields (Built-in & Custom Paired Bengali/English Inputs) */}
+              <OptionalFieldsSection
+                lang={lang}
+                hiddenBuiltInFields={hiddenBuiltInFields}
+                customFields={customFields}
+                values={optionalState}
+                cacheRef={translateCacheRef}
+                onChangeBuiltIn={handleChangeBuiltIn}
+                onChangeCustom={handleChangeCustom}
+              />
 
               <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <p className="text-xs text-slate-500">
