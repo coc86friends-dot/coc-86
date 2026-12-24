@@ -85,25 +85,29 @@ export const HomePage: React.FC<HomePageProps> = ({
               <Coc86Crest logoUrl={siteConfig.logoUrl} size={118} glow />
             </div>
 
-            <div className="text-center md:text-left min-w-0 flex-1">
-              <p className="text-xs sm:text-sm font-semibold text-[#FBBF24] tracking-wide">
+            <div className="text-center md:text-left min-w-0 flex-1 space-y-1.5">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold leading-tight text-[#F59E0B] tracking-wide">
+                COC 86
+              </h1>
+
+              <p className="text-[16px] sm:text-[18px] font-medium text-[#FFFFFF] whitespace-nowrap">
                 {t(
                   lang,
-                  'অ্যালামনাই পোর্টাল · চট্টগ্রাম কলেজিয়েট স্কুল',
-                  'Alumni Portal · Chattogram Collegiate School'
+                  'ক্লাব অব চিটাগাং কলেজিয়েটস ৮৬',
+                  'Club of Chittagong Collegiates 86'
                 )}
               </p>
 
-              <h1 className="mt-2 font-display text-2xl sm:text-3xl lg:text-4xl font-bold leading-tight text-white headline-balance">
+              <p className="text-[13px] sm:text-[15px] italic text-slate-200/90">
+                Rhythm of Friendship · ESTD. 2011
+              </p>
+
+              <p className="pt-1 text-lg sm:text-xl font-semibold text-[#F59E0B]">
                 {t(
                   lang,
-                  'COC 86 — ক্লাব অব চিটাগাং কলেজিয়েটস ৮৬',
-                  'COC 86 — Club of Chittagong Collegiates 86'
+                  'অ্যালামনাই পোর্টাল, ৮৬ ব্যাচ',
+                  'Alumni Portal, Batch 86'
                 )}
-              </h1>
-
-              <p className="mt-2 text-base sm:text-lg text-slate-200 italic font-medium">
-                Rhythm of Friendship · ESTD. 2011
               </p>
 
               {isSignedIn && (
