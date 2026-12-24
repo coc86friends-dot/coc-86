@@ -379,15 +379,49 @@ function MainApp() {
             ? data.professions
             : DEFAULT_FORM_CONFIG.professions;
         const customFields = Array.isArray(data.customFields) ? data.customFields : [];
+        const creativeCategoryOrder =
+          Array.isArray(data.creativeCategoryOrder) && data.creativeCategoryOrder.length > 0
+            ? data.creativeCategoryOrder
+            : DEFAULT_FORM_CONFIG.creativeCategoryOrder;
         setFormConfig({
           professions,
           customFields,
+          creativeCategoryOrder,
           updatedAt: toIsoTimestamp(data.updatedAt),
           updatedBy: data.updatedBy,
         });
       },
       () => {
         // Keep defaults if appSettings/formConfig has not been created yet
+      }
+    );
+    return unsub;
+  }, []);
+
+  // Real-time Creative Works sync (preserves order index across devices)
+  useEffect(() => {
+    const unsub = onSnapshot(
+      query(collection(db, 'creativeWorks'), limit(100)),
+      (snap) => {
+        if (snap.empty) return;
+        const list: CreativeWork[] = snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            ...(raw as Omit<CreativeWork, 'id' | 'createdAt' | 'updatedAt'>),
+            id: d.id,
+            createdAt: toIsoTimestamp(raw.createdAt),
+            updatedAt: toIsoTimestamp(raw.updatedAt),
+          };
+        });
+        list.sort((a, b) => {
+          const oa = typeof a.order === 'number' ? a.order : 999999;
+          const ob = typeof b.order === 'number' ? b.order : 999999;
+          return oa - ob;
+        });
+        setCreativeWorks(list);
+      },
+      () => {
+        // keep cached/seeded list on offline error
       }
     );
     return unsub;
@@ -943,17 +977,39 @@ function MainApp() {
     }
   };
 
-  // Admin: Save dynamic professions & custom optional profile fields to Firestore
+  // Admin: Save dynamic professions, custom optional fields & category order to Firestore
   const handleSaveFormConfig = async (nextConfig: FormConfig) => {
     if (!user || !realIsAdmin) return;
     try {
       await setDoc(doc(db, 'appSettings', 'formConfig'), {
         professions: nextConfig.professions,
         customFields: nextConfig.customFields,
+        creativeCategoryOrder:
+          nextConfig.creativeCategoryOrder ||
+          formConfig.creativeCategoryOrder ||
+          DEFAULT_FORM_CONFIG.creativeCategoryOrder,
         updatedBy: user.uid,
         updatedAt: serverTimestamp(),
       });
       showToast(t(lang, 'ফর্ম ও পেশার তালিকা সংরক্ষিত হয়েছে।', 'Form & professions saved.'));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'appSettings/formConfig');
+    }
+  };
+
+  // Admin: Reorder Creative Works category tabs and persist in Firestore
+  const handleReorderCreativeCategories = async (nextOrder: CreativeCategory[]) => {
+    setFormConfig((prev) => ({ ...prev, creativeCategoryOrder: nextOrder }));
+    if (!user || !realIsAdmin) return;
+    try {
+      await setDoc(doc(db, 'appSettings', 'formConfig'), {
+        professions: formConfig.professions,
+        customFields: formConfig.customFields,
+        creativeCategoryOrder: nextOrder,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t(lang, 'বিভাগের ক্রম সংরক্ষিত হয়েছে।', 'Category order saved.'));
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'appSettings/formConfig');
     }
@@ -1367,7 +1423,7 @@ function MainApp() {
     });
   };
 
-  // Creative Works CRUD (approved members & admins can add; admins or author can delete)
+  // Creative Works CRUD (approved members & admins can add/edit/reorder/delete)
   const handleAddWork = async (
     data: Omit<CreativeWork, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
   ) => {
@@ -1376,21 +1432,101 @@ function MainApp() {
     if (user && effectiveCanViewPrivate) {
       try {
         await setDoc(doc(db, 'creativeWorks', id), {
-          ...data,
+          category: data.category,
+          subType: data.subType || '',
+          memberId: data.memberId || '',
+          order: typeof data.order === 'number' ? data.order : 0,
+          titleBn: data.titleBn,
+          titleEn: data.titleEn,
+          creatorNameBn: data.creatorNameBn,
+          creatorNameEn: data.creatorNameEn,
+          descriptionBn: data.descriptionBn,
+          descriptionEn: data.descriptionEn,
+          externalUrl: data.externalUrl || '',
+          releaseYear: data.releaseYear || '',
+          platformLabel: data.platformLabel || '',
           authorUid: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `creativeWorks/${id}`);
+        const msg = (err as { message?: string })?.message || 'Firestore write failed';
+        showToast(t(lang, `সংরক্ষণ করা যায়নি: ${msg}`, `Could not save work: ${msg}`));
+        throw new Error(msg);
       }
     }
     setCreativeWorks((prev) => {
-      const next = [item, ...prev];
+      const next = [...prev.filter((w) => w.id !== id), item];
       writeLocal({ creativeWorks: next });
       return next;
     });
     showToast(t(lang, 'সৃজনশীল কাজ যুক্ত হয়েছে।', 'Creative work added.'));
+  };
+
+  const handleUpdateWork = async (
+    id: string,
+    data: Omit<CreativeWork, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const target = creativeWorks.find((w) => w.id === id);
+    const canEdit = realIsAdmin || (Boolean(user) && target?.authorUid === user?.uid);
+    if (user && canEdit) {
+      try {
+        await updateDoc(doc(db, 'creativeWorks', id), {
+          category: data.category,
+          subType: data.subType || '',
+          memberId: data.memberId || '',
+          order: typeof data.order === 'number' ? data.order : 0,
+          titleBn: data.titleBn,
+          titleEn: data.titleEn,
+          creatorNameBn: data.creatorNameBn,
+          creatorNameEn: data.creatorNameEn,
+          descriptionBn: data.descriptionBn,
+          descriptionEn: data.descriptionEn,
+          externalUrl: data.externalUrl || '',
+          releaseYear: data.releaseYear || '',
+          platformLabel: data.platformLabel || '',
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        const msg = (err as { message?: string })?.message || 'Firestore update failed';
+        showToast(t(lang, `আপডেট করা যায়নি: ${msg}`, `Could not update work: ${msg}`));
+        throw new Error(msg);
+      }
+    }
+    setCreativeWorks((prev) => {
+      const next = prev.map((w) => (w.id === id ? { ...w, ...data } : w));
+      writeLocal({ creativeWorks: next });
+      return next;
+    });
+    showToast(t(lang, 'সৃজনশীল কাজ হালনাগাদ হয়েছে।', 'Creative work updated.'));
+  };
+
+  const handleReorderWorks = async (updates: Array<{ id: string; order: number }>) => {
+    const orderMap = new Map(updates.map((u) => [u.id, u.order]));
+    setCreativeWorks((prev) => {
+      const next = prev.map((w) =>
+        orderMap.has(w.id) ? { ...w, order: orderMap.get(w.id) } : w
+      );
+      writeLocal({ creativeWorks: next });
+      return next;
+    });
+    if (user && effectiveCanViewPrivate) {
+      await Promise.all(
+        updates.map(async (u) => {
+          const target = creativeWorks.find((w) => w.id === u.id);
+          const canEdit = realIsAdmin || target?.authorUid === user.uid;
+          if (!canEdit) return;
+          try {
+            await updateDoc(doc(db, 'creativeWorks', u.id), {
+              order: u.order,
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            // ignore if item is a local-only seed not yet saved in Firestore
+          }
+        })
+      );
+    }
   };
 
   const handleDeleteWork = async (id: string) => {
@@ -1702,7 +1838,9 @@ function MainApp() {
             <CreativeWorksPage
               lang={lang}
               works={creativeWorks}
+              members={members}
               activeTab={activeCreativeTab}
+              categoryOrder={formConfig.creativeCategoryOrder}
               isAdmin={effectiveIsAdmin}
               isSystemSuperAdmin={isSystemSuperAdmin}
               canSubmitWork={effectiveCanViewPrivate}
@@ -1713,6 +1851,9 @@ function MainApp() {
               onAutoOpenHandled={() => setOpenAddWorkModal(false)}
               onChangeTab={setActiveCreativeTab}
               onAddWork={handleAddWork}
+              onUpdateWork={handleUpdateWork}
+              onReorderWorks={handleReorderWorks}
+              onReorderCategories={handleReorderCreativeCategories}
               onDeleteWork={handleDeleteWork}
             />
           )}

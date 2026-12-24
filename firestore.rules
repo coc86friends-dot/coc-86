@@ -236,15 +236,18 @@ service cloud.firestore {
 
     function isValidCreativeWork(data) {
       return data.keys().hasAll(['category', 'titleEn', 'titleBn', 'creatorNameEn', 'creatorNameBn', 'descriptionEn', 'descriptionBn', 'externalUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['category', 'titleEn', 'titleBn', 'creatorNameEn', 'creatorNameBn', 'descriptionEn', 'descriptionBn', 'externalUrl', 'releaseYear', 'platformLabel', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['category', 'subType', 'memberId', 'order', 'titleEn', 'titleBn', 'creatorNameEn', 'creatorNameBn', 'descriptionEn', 'descriptionBn', 'externalUrl', 'releaseYear', 'platformLabel', 'authorUid', 'createdAt', 'updatedAt']) &&
         data.category in ['app', 'book', 'channel'] &&
+        isOptStr(data, 'subType', 40) &&
+        isOptStr(data, 'memberId', 128) &&
+        (!('order' in data) || (data.order is int && data.order >= 0 && data.order <= 100000)) &&
         isStr(data.titleEn, 1, 200) &&
         isStr(data.titleBn, 1, 200) &&
         isStr(data.creatorNameEn, 1, 150) &&
         isStr(data.creatorNameBn, 1, 150) &&
         isStr(data.descriptionEn, 1, 3000) &&
         isStr(data.descriptionBn, 1, 3000) &&
-        isStr(data.externalUrl, 1, 1000) &&
+        isStr(data.externalUrl, 0, 1000) &&
         isOptStr(data, 'releaseYear', 20) &&
         isOptStr(data, 'platformLabel', 120) &&
         isValidId(data.authorUid) &&
@@ -265,9 +268,10 @@ service cloud.firestore {
       allow create, update: if isValidId(settingId) && isAdmin() &&
         settingId == 'formConfig' &&
         incoming().keys().hasAll(['professions', 'customFields', 'updatedAt', 'updatedBy']) &&
-        incoming().keys().hasOnly(['professions', 'customFields', 'updatedAt', 'updatedBy']) &&
+        incoming().keys().hasOnly(['professions', 'customFields', 'creativeCategoryOrder', 'updatedAt', 'updatedBy']) &&
         incoming().professions is list && incoming().professions.size() <= 100 &&
         incoming().customFields is list && incoming().customFields.size() <= 50 &&
+        (!('creativeCategoryOrder' in incoming()) || (incoming().creativeCategoryOrder is list && incoming().creativeCategoryOrder.size() <= 10)) &&
         incoming().updatedAt == request.time &&
         incoming().updatedBy == request.auth.uid;
     }

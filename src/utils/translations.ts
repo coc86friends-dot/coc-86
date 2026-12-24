@@ -13,6 +13,7 @@ export const PROFESSION_OPTIONS: ProfessionOption[] = [
 export const DEFAULT_FORM_CONFIG: FormConfig = {
   professions: PROFESSION_OPTIONS,
   customFields: [],
+  creativeCategoryOrder: ['book', 'app', 'channel'],
 };
 
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'] as const;

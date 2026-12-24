@@ -28,6 +28,7 @@ export interface CustomProfileField {
 export interface FormConfig {
   professions: ProfessionOption[];
   customFields: CustomProfileField[];
+  creativeCategoryOrder?: CreativeCategory[];
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -174,9 +175,14 @@ export interface VideoItem {
   updatedAt?: string;
 }
 
+export type CreativeSubType = 'mobile' | 'web' | 'website' | 'youtube' | '';
+
 export interface CreativeWork {
   id: string;
   category: CreativeCategory;
+  subType?: CreativeSubType;
+  memberId?: string;
+  order?: number;
   titleEn: string;
   titleBn: string;
   creatorNameEn: string;
