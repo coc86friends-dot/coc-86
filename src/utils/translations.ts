@@ -1,6 +1,6 @@
-import { Language, ProfessionKey } from '../types';
+import { FormConfig, Language, ProfessionOption } from '../types';
 
-export const PROFESSION_OPTIONS: { value: ProfessionKey; en: string; bn: string }[] = [
+export const PROFESSION_OPTIONS: ProfessionOption[] = [
   { value: 'Doctor', en: 'Doctor', bn: 'চিকিৎসক' },
   { value: 'Engineer', en: 'Engineer', bn: 'প্রকৌশলী' },
   { value: 'Businessman', en: 'Businessman', bn: 'ব্যবসায়ী' },
@@ -10,10 +10,24 @@ export const PROFESSION_OPTIONS: { value: ProfessionKey; en: string; bn: string 
   { value: 'Others', en: 'Others', bn: 'অন্যান্য' },
 ];
 
+export const DEFAULT_FORM_CONFIG: FormConfig = {
+  professions: PROFESSION_OPTIONS,
+  customFields: [],
+};
+
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'] as const;
 
-export function getProfessionLabel(prof: ProfessionKey, lang: Language): string {
-  const found = PROFESSION_OPTIONS.find((p) => p.value === prof);
+export function getProfessionLabel(
+  prof: string,
+  lang: Language,
+  options: ProfessionOption[] = PROFESSION_OPTIONS
+): string {
+  const found = options.find(
+    (p) =>
+      p.value.toLowerCase() === prof.toLowerCase() ||
+      p.en.toLowerCase() === prof.toLowerCase() ||
+      p.bn === prof
+  );
   return found ? (lang === 'bn' ? found.bn : found.en) : prof;
 }
 

@@ -16,7 +16,13 @@ import {
   Upload,
   Trash2,
 } from 'lucide-react';
-import { BloodGroup, Language, MemberProfile, ProfessionKey } from '../types';
+import {
+  BloodGroup,
+  CustomProfileField,
+  Language,
+  MemberProfile,
+  ProfessionOption,
+} from '../types';
 import {
   BLOOD_GROUPS,
   compressImageToDataUrl,
@@ -31,6 +37,8 @@ import {
 interface ProfilePageProps {
   lang: Language;
   profile: MemberProfile | null;
+  professions?: ProfessionOption[];
+  customFields?: CustomProfileField[];
   onUpdateProfile: (
     updated: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
   ) => Promise<void>;
@@ -40,6 +48,8 @@ interface ProfilePageProps {
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   lang,
   profile,
+  professions = PROFESSION_OPTIONS,
+  customFields = [],
   onUpdateProfile,
   onOpenRegister,
 }) => {
@@ -57,12 +67,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [currentCountry, setCurrentCountry] = useState(profile?.currentCountry || 'Bangladesh');
   const [permanentDistrict, setPermanentDistrict] = useState(profile?.permanentDistrict || 'Chattogram');
   const [permanentCountry, setPermanentCountry] = useState(profile?.permanentCountry || 'Bangladesh');
-  const [profession, setProfession] = useState<ProfessionKey>(profile?.profession || 'Service Holder');
+  const [profession, setProfession] = useState<string>(profile?.profession || professions[0]?.value || 'Service Holder');
   const [designation, setDesignation] = useState(profile?.designation || '');
   const [spouseName, setSpouseName] = useState(profile?.spouseName || '');
   const [sonName, setSonName] = useState(profile?.sonName || '');
   const [daughterName, setDaughterName] = useState(profile?.daughterName || '');
   const [photoUrl, setPhotoUrl] = useState(profile?.photoUrl || '');
+  const [customValues, setCustomValues] = useState<Record<string, string>>(
+    () => ({ ...(profile?.customFields || {}) })
+  );
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -98,6 +111,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           sonName: profile.sonName || '',
           daughterName: profile.daughterName || '',
           photoUrl: compressed,
+          customFields: profile.customFields || {},
         });
         setSavedMsg(true);
       }
@@ -132,6 +146,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setSonName(profile.sonName || '');
     setDaughterName(profile.daughterName || '');
     setPhotoUrl(profile.photoUrl || '');
+    setCustomValues({ ...(profile.customFields || {}) });
     setSavedMsg(false);
     setEditing(true);
   };
@@ -140,6 +155,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
+      const cleanedCustom: Record<string, string> = {};
+      for (const [k, v] of Object.entries(customValues)) {
+        const trimmed = (v || '').trim();
+        if (trimmed) cleanedCustom[k] = trimmed;
+      }
       await onUpdateProfile({
         fullNameBn: fullNameBn.trim(),
         fullNameEn: fullNameEn.trim(),
@@ -157,6 +177,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         sonName: sonName.trim(),
         daughterName: daughterName.trim(),
         photoUrl: photoUrl.trim(),
+        customFields: cleanedCustom,
       });
       setEditing(false);
       setSavedMsg(true);
@@ -362,8 +383,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </div>
               <div className="md:col-span-2">
                 <label className="block text-sm font-semibold text-slate-700 mb-1.5">{t(lang, 'পেশা *', 'Profession *')}</label>
-                <select required value={profession} onChange={(e) => setProfession(e.target.value as ProfessionKey)} className="w-full md:w-1/2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-base">
-                  {PROFESSION_OPTIONS.map((p) => (
+                <select required value={profession} onChange={(e) => setProfession(e.target.value)} className="w-full md:w-1/2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-base">
+                  {(professions.some((p) => p.value === profession)
+                    ? professions
+                    : [{ value: profession, en: profession, bn: profession }, ...professions]
+                  ).map((p) => (
                     <option key={p.value} value={p.value}>{p.bn} ({p.en})</option>
                   ))}
                 </select>
@@ -445,6 +469,24 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                   className="w-full md:w-1/2 px-4 py-2.5 rounded-lg border border-slate-300 text-base"
                 />
               </div>
+
+              {customFields.map((field) => (
+                <div key={field.id}>
+                  <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                    {lang === 'bn'
+                      ? `${field.labelBn}${field.labelEn ? ` (${field.labelEn})` : ''}`
+                      : `${field.labelEn}${field.labelBn ? ` (${field.labelBn})` : ''}`}
+                  </label>
+                  <input
+                    type={field.type}
+                    value={customValues[field.id] || ''}
+                    onChange={(e) =>
+                      setCustomValues((prev) => ({ ...prev, [field.id]: e.target.value }))
+                    }
+                    className="w-full px-4 py-2.5 rounded-lg border border-slate-300 text-base"
+                  />
+                </div>
+              ))}
             </div>
           </div>
 
@@ -548,7 +590,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                   {t(lang, 'পেশা', 'Profession')}
                 </dt>
                 <dd className="mt-1 text-slate-900 font-medium">
-                  {getProfessionLabel(profile.profession, lang)}
+                  {getProfessionLabel(profile.profession, lang, professions)}
                 </dd>
               </div>
               <div>
@@ -594,42 +636,63 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 </button>
               </div>
 
-              {profile.designation || profile.spouseName || profile.sonName || profile.daughterName ? (
-                <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 text-sm">
-                  {profile.designation && (
-                    <div className="sm:col-span-2 lg:col-span-4">
-                      <dt className="text-slate-500">{t(lang, 'পদবী / প্রতিষ্ঠান', 'Designation')}</dt>
-                      <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.designation}</dd>
-                    </div>
-                  )}
-                  {profile.spouseName && (
-                    <div>
-                      <dt className="text-slate-500">{t(lang, 'স্ত্রীর নাম', 'Spouse')}</dt>
-                      <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.spouseName}</dd>
-                    </div>
-                  )}
-                  {profile.sonName && (
-                    <div>
-                      <dt className="text-slate-500">{t(lang, 'ছেলের নাম', 'Son')}</dt>
-                      <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.sonName}</dd>
-                    </div>
-                  )}
-                  {profile.daughterName && (
-                    <div>
-                      <dt className="text-slate-500">{t(lang, 'মেয়ের নাম', 'Daughter')}</dt>
-                      <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.daughterName}</dd>
-                    </div>
-                  )}
-                </dl>
-              ) : (
-                <p className="text-sm text-slate-500">
-                  {t(
-                    lang,
-                    'এখনো কোনো অতিরিক্ত তথ্য যুক্ত করা হয়নি। প্রোফাইল এডিট করে পদবী, ছবি ও পারিবারিক তথ্য যুক্ত করতে পারেন।',
-                    'No extended details added yet. Click Edit Profile to add your Photo, Designation, and Family Info.'
-                  )}
-                </p>
-              )}
+              {(() => {
+                const filledCustom = customFields.filter(
+                  (f) => profile.customFields?.[f.id] && profile.customFields[f.id].trim()
+                );
+                const hasExtended =
+                  profile.designation ||
+                  profile.spouseName ||
+                  profile.sonName ||
+                  profile.daughterName ||
+                  filledCustom.length > 0;
+                return hasExtended ? (
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 text-sm">
+                    {profile.designation && (
+                      <div className="sm:col-span-2 lg:col-span-4">
+                        <dt className="text-slate-500">{t(lang, 'পদবী / প্রতিষ্ঠান', 'Designation')}</dt>
+                        <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.designation}</dd>
+                      </div>
+                    )}
+                    {profile.spouseName && (
+                      <div>
+                        <dt className="text-slate-500">{t(lang, 'স্ত্রীর নাম', 'Spouse')}</dt>
+                        <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.spouseName}</dd>
+                      </div>
+                    )}
+                    {profile.sonName && (
+                      <div>
+                        <dt className="text-slate-500">{t(lang, 'ছেলের নাম', 'Son')}</dt>
+                        <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.sonName}</dd>
+                      </div>
+                    )}
+                    {profile.daughterName && (
+                      <div>
+                        <dt className="text-slate-500">{t(lang, 'মেয়ের নাম', 'Daughter')}</dt>
+                        <dd className="mt-0.5 text-base font-medium text-slate-900">{profile.daughterName}</dd>
+                      </div>
+                    )}
+                    {filledCustom.map((field) => (
+                      <div key={field.id}>
+                        <dt className="text-slate-500">
+                          {t(lang, field.labelBn, field.labelEn)}
+                        </dt>
+                        <dd className="mt-0.5 text-base font-medium text-slate-900">
+                          {profile.customFields?.[field.id]}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p className="text-sm text-slate-500">
+                    {t(
+                      lang,
+                      'এখনো কোনো অতিরিক্ত তথ্য যুক্ত করা হয়নি। প্রোফাইল এডিট করে পদবী, ছবি ও পারিবারিক তথ্য যুক্ত করতে পারেন।',
+                      'No extended details added yet. Click Edit Profile to add your Photo, Designation, and Family Info.'
+                    )}
+                  </p>
+                );
+              })()}
             </div>
 
             <div className="pt-4 border-t border-slate-100 flex flex-wrap gap-3">

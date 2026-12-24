@@ -11,7 +11,7 @@ import {
   Clock,
   LogOut,
 } from 'lucide-react';
-import { Language, NoticeItem, PageId, SiteConfig } from '../types';
+import { Language, NoticeItem, PageId, ProfessionOption, SiteConfig } from '../types';
 import { HERITAGE_IMAGES } from '../data/seedData';
 import { t } from '../utils/translations';
 import { Coc86Crest } from '../components/Coc86Crest';
@@ -21,6 +21,7 @@ interface HomePageProps {
   lang: Language;
   siteConfig: SiteConfig;
   notices: NoticeItem[];
+  professions?: ProfessionOption[];
   memberCount: number;
   albumCount: number;
   departedCount: number;
@@ -49,6 +50,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   lang,
   siteConfig,
   notices,
+  professions,
   memberCount,
   albumCount,
   departedCount,
@@ -171,6 +173,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       {!isSignedIn && (
         <AuthPortalCard
           lang={lang}
+          professions={professions}
           onEmailSignIn={onEmailSignIn}
           onGoogleSignIn={onGoogleSignIn}
           onPasswordReset={onPasswordReset}

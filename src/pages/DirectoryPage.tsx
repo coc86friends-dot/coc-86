@@ -12,7 +12,12 @@ import {
   ShieldCheck,
   Plus,
 } from 'lucide-react';
-import { Language, MemberProfile, ProfessionKey } from '../types';
+import {
+  CustomProfileField,
+  Language,
+  MemberProfile,
+  ProfessionOption,
+} from '../types';
 import {
   BLOOD_GROUPS,
   formatWhatsAppLink,
@@ -27,6 +32,8 @@ import { PrivacyLockCard } from '../components/PrivacyLockCard';
 interface DirectoryPageProps {
   lang: Language;
   members: MemberProfile[];
+  professions?: ProfessionOption[];
+  customFields?: CustomProfileField[];
   canViewPrivate: boolean;
   isSignedIn: boolean;
   isSystemSuperAdmin?: boolean;
@@ -39,6 +46,8 @@ interface DirectoryPageProps {
 export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   lang,
   members,
+  professions = PROFESSION_OPTIONS,
+  customFields = [],
   canViewPrivate,
   isSignedIn,
   isSystemSuperAdmin = false,
@@ -179,7 +188,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-base focus:outline-none focus:ring-2 focus:ring-[#116530]"
           >
             <option value="ALL">{t(lang, 'সকল পেশা', 'All Professions')}</option>
-            {PROFESSION_OPTIONS.map((p) => (
+            {professions.map((p) => (
               <option key={p.value} value={p.value}>
                 {lang === 'bn' ? p.bn : p.en}
               </option>
@@ -252,7 +261,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   <div className="flex items-center gap-2.5">
                     <Briefcase className="w-4 h-4 text-slate-400 shrink-0" />
                     <span className="truncate">
-                      {getProfessionLabel(m.profession as ProfessionKey, lang)}
+                      {getProfessionLabel(m.profession, lang, professions)}
                       {m.designation ? ` · ${m.designation}` : ''}
                     </span>
                   </div>
@@ -349,7 +358,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 <div>
                   <dt className="text-xs font-medium text-slate-500">{t(lang, 'পেশা', 'Profession')}</dt>
                   <dd className="text-slate-900 mt-0.5">
-                    {getProfessionLabel(selected.profession as ProfessionKey, lang)}
+                    {getProfessionLabel(selected.profession, lang, professions)}
                   </dd>
                 </div>
                 {selected.designation && (
@@ -410,6 +419,32 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   </dl>
                 </div>
               )}
+
+              {(() => {
+                const filledCustom = customFields.filter(
+                  (f) => selected.customFields?.[f.id] && selected.customFields[f.id].trim()
+                );
+                if (filledCustom.length === 0) return null;
+                return (
+                  <div className="pt-4 border-t border-slate-200">
+                    <h3 className="text-sm font-semibold text-[#116530] mb-3">
+                      {t(lang, 'অতিরিক্ত তথ্য', 'Additional Information')}
+                    </h3>
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                      {filledCustom.map((field) => (
+                        <div key={field.id}>
+                          <dt className="text-slate-500">
+                            {t(lang, field.labelBn, field.labelEn)}
+                          </dt>
+                          <dd className="font-medium text-slate-900 mt-0.5">
+                            {selected.customFields?.[field.id]}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                );
+              })()}
 
               <div className="pt-4 flex gap-3">
                 <a

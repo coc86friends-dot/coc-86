@@ -46,6 +46,7 @@ import {
   CreativeCategory,
   CreativeWork,
   DepartedFriend,
+  FormConfig,
   Language,
   MemberProfile,
   NoticeItem,
@@ -62,7 +63,7 @@ import {
   INITIAL_SITE_CONFIG,
   INITIAL_VIDEO_ITEMS,
 } from './data/seedData';
-import { t } from './utils/translations';
+import { DEFAULT_FORM_CONFIG, t } from './utils/translations';
 import {
   clearAppCacheAndReload,
   useOnlineStatus,
@@ -72,6 +73,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { Coc86Crest } from './components/Coc86Crest';
 import { EmailRegisterPayload } from './components/AuthPortalCard';
+import { AdminMemberFormData } from './components/MemberFormModal';
 import {
   IOSInstallGuideModal,
   PWAInstallBanner,
@@ -177,6 +179,7 @@ function MainApp() {
   const [membersLoaded, setMembersLoaded] = useState(false);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>([]);
   const [publicApprovedCount, setPublicApprovedCount] = useState<number>(0);
+  const [formConfig, setFormConfig] = useState<FormConfig>(DEFAULT_FORM_CONFIG);
   const [departedFriends, setDepartedFriends] = useState<DepartedFriend[]>(() =>
     readLocal('departedFriends', INITIAL_DEPARTED)
   );
@@ -359,6 +362,35 @@ function MainApp() {
     return () => {
       active = false;
     };
+  }, []);
+
+  // Real-time dynamic professions & custom optional profile fields (appSettings/formConfig)
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'appSettings', 'formConfig'),
+      (snap) => {
+        if (!snap.exists()) {
+          setFormConfig(DEFAULT_FORM_CONFIG);
+          return;
+        }
+        const data = snap.data() as Partial<FormConfig>;
+        const professions =
+          Array.isArray(data.professions) && data.professions.length > 0
+            ? data.professions
+            : DEFAULT_FORM_CONFIG.professions;
+        const customFields = Array.isArray(data.customFields) ? data.customFields : [];
+        setFormConfig({
+          professions,
+          customFields,
+          updatedAt: toIsoTimestamp(data.updatedAt),
+          updatedBy: data.updatedBy,
+        });
+      },
+      () => {
+        // Keep defaults if appSettings/formConfig has not been created yet
+      }
+    );
+    return unsub;
   }, []);
 
   // Real-time public non-PII approved member count for Hero Banner (works logged-out & pending)
@@ -902,11 +934,112 @@ function MainApp() {
         sonName: patch.sonName || '',
         daughterName: patch.daughterName || '',
         photoUrl: patch.photoUrl || '',
+        customFields: patch.customFields || {},
         updatedAt: serverTimestamp(),
       });
       showToast(t(lang, 'প্রোফাইল সফলভাবে আপডেট হয়েছে।', 'Profile updated successfully.'));
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
+    }
+  };
+
+  // Admin: Save dynamic professions & custom optional profile fields to Firestore
+  const handleSaveFormConfig = async (nextConfig: FormConfig) => {
+    if (!user || !realIsAdmin) return;
+    try {
+      await setDoc(doc(db, 'appSettings', 'formConfig'), {
+        professions: nextConfig.professions,
+        customFields: nextConfig.customFields,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t(lang, 'ফর্ম ও পেশার তালিকা সংরক্ষিত হয়েছে।', 'Form & professions saved.'));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'appSettings/formConfig');
+    }
+  };
+
+  // Admin: Directly add a new approved member with next sequential Member ID (COC XXX)
+  const handleAddMemberByAdmin = async (data: AdminMemberFormData) => {
+    if (!user || !realIsAdmin) return;
+    const ownerUid = `admin-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const id = `mem-${ownerUid}`;
+    const assignedCode = computeNextMemberCode(members);
+    const shouldPromoteSuperAdmin = assignedCode === 'COC 001' && realIsSuperAdmin;
+    const role: MemberProfile['role'] = shouldPromoteSuperAdmin ? 'super_admin' : 'member';
+
+    try {
+      await setDoc(doc(db, 'members', id), {
+        ownerUid,
+        fullNameEn: data.fullNameEn,
+        fullNameBn: data.fullNameBn,
+        nickname: data.nickname,
+        whatsapp: data.whatsapp,
+        email: data.email,
+        bloodGroup: data.bloodGroup,
+        currentDistrict: data.currentDistrict,
+        currentCountry: data.currentCountry,
+        permanentDistrict: data.permanentDistrict,
+        permanentCountry: data.permanentCountry,
+        profession: data.profession,
+        designation: data.designation || '',
+        spouseName: data.spouseName || '',
+        sonName: data.sonName || '',
+        daughterName: data.daughterName || '',
+        photoUrl: data.photoUrl || '',
+        customFields: data.customFields || {},
+        approvalStatus: 'approved',
+        role,
+        memberCode: assignedCode,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      const nextApprovedCount =
+        members.filter((m) => m.approvalStatus === 'approved').length + 1;
+      await syncPublicMemberCount(nextApprovedCount);
+      showToast(
+        t(
+          lang,
+          `নতুন সদস্য অনুমোদিত অবস্থায় যুক্ত হয়েছে (${assignedCode})।`,
+          `New member added and approved (${assignedCode}).`
+        )
+      );
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Firestore write failed';
+      showToast(t(lang, `সদস্য যোগ করা যায়নি: ${msg}`, `Could not add member: ${msg}`));
+      throw new Error(msg);
+    }
+  };
+
+  // Admin: Edit any member profile (pending or approved)
+  const handleUpdateMemberByAdmin = async (id: string, data: AdminMemberFormData) => {
+    if (!user || !realIsAdmin) return;
+    try {
+      await updateDoc(doc(db, 'members', id), {
+        fullNameEn: data.fullNameEn,
+        fullNameBn: data.fullNameBn,
+        nickname: data.nickname,
+        whatsapp: data.whatsapp,
+        email: data.email,
+        bloodGroup: data.bloodGroup,
+        currentDistrict: data.currentDistrict,
+        currentCountry: data.currentCountry,
+        permanentDistrict: data.permanentDistrict,
+        permanentCountry: data.permanentCountry,
+        profession: data.profession,
+        designation: data.designation || '',
+        spouseName: data.spouseName || '',
+        sonName: data.sonName || '',
+        daughterName: data.daughterName || '',
+        photoUrl: data.photoUrl || '',
+        customFields: data.customFields || {},
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t(lang, 'সদস্যের প্রোফাইল আপডেট হয়েছে।', 'Member profile updated.'));
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Firestore update failed';
+      showToast(t(lang, `আপডেট করা যায়নি: ${msg}`, `Could not update member: ${msg}`));
+      throw new Error(msg);
     }
   };
 
@@ -1465,6 +1598,7 @@ function MainApp() {
               lang={lang}
               siteConfig={siteConfig}
               notices={notices}
+              professions={formConfig.professions}
               memberCount={liveApprovedMemberCount}
               albumCount={photoAlbums.length}
               departedCount={departedFriends.length}
@@ -1511,6 +1645,8 @@ function MainApp() {
             <DirectoryPage
               lang={lang}
               members={members}
+              professions={formConfig.professions}
+              customFields={formConfig.customFields}
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
               isSystemSuperAdmin={isSystemSuperAdmin}
@@ -1585,6 +1721,7 @@ function MainApp() {
               lang={lang}
               defaultEmail={user?.email || ''}
               isSignedIn={!!user}
+              professions={formConfig.professions}
               onSubmitProfile={handleSubmitProfile}
               onEmailRegister={handleEmailRegister}
               onGoToProfile={() => handleNavigate('profile')}
@@ -1595,6 +1732,8 @@ function MainApp() {
             <ProfilePage
               lang={lang}
               profile={activeProfile}
+              professions={formConfig.professions}
+              customFields={formConfig.customFields}
               onUpdateProfile={async (updated) => {
                 if (!activeProfile) return;
                 await handleUpdateProfile(activeProfile.id, updated);
@@ -1610,11 +1749,15 @@ function MainApp() {
               notifications={adminNotifications}
               notices={notices}
               siteConfig={siteConfig}
+              formConfig={formConfig}
               isRealSuperAdmin={realIsSuperAdmin}
               onApproveMember={handleApproveMember}
               onRejectMember={handleRejectMember}
               onToggleAssistantAdmin={handleToggleAssistantAdmin}
+              onAddMemberByAdmin={handleAddMemberByAdmin}
+              onUpdateMemberByAdmin={handleUpdateMemberByAdmin}
               onDeleteMember={handleDeleteMember}
+              onSaveFormConfig={handleSaveFormConfig}
               onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
               onDeleteNotification={handleDeleteNotification}
               onAddNotice={handleAddNotice}

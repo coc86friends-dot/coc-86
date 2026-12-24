@@ -121,6 +121,7 @@ service cloud.firestore {
           'bloodGroup', 'currentDistrict', 'currentCountry',
           'permanentDistrict', 'permanentCountry', 'profession',
           'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
+          'customFields',
           'approvalStatus', 'role', 'memberCode', 'isSample', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerUid) &&
@@ -134,13 +135,14 @@ service cloud.firestore {
         isStr(data.currentCountry, 1, 100) &&
         isStr(data.permanentDistrict, 1, 100) &&
         isStr(data.permanentCountry, 1, 100) &&
-        data.profession in ['Doctor', 'Engineer', 'Businessman', 'Service Holder', 'Entrepreneur', 'Teacher', 'Others'] &&
+        isStr(data.profession, 1, 100) &&
         isOptStr(data, 'designation', 150) &&
         isOptStr(data, 'spouseName', 150) &&
         isOptStr(data, 'sonName', 150) &&
         isOptStr(data, 'daughterName', 150) &&
         isOptStr(data, 'photoUrl', 150000) &&
         isOptStr(data, 'memberCode', 24) &&
+        (!('customFields' in data) || (data.customFields is map && data.customFields.size() <= 50)) &&
         data.approvalStatus in ['pending', 'approved', 'rejected'] &&
         data.role in ['member', 'assistant_admin', 'super_admin'] &&
         (!('isSample' in data) || data.isSample is bool) &&
@@ -257,6 +259,19 @@ service cloud.firestore {
       allow delete: if isValidId(configId) && isSuperAdmin();
     }
 
+    // Dynamic Form & Profession Settings (Public read for registration dropdowns, Admin write)
+    match /appSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow create, update: if isValidId(settingId) && isAdmin() &&
+        settingId == 'formConfig' &&
+        incoming().keys().hasAll(['professions', 'customFields', 'updatedAt', 'updatedBy']) &&
+        incoming().keys().hasOnly(['professions', 'customFields', 'updatedAt', 'updatedBy']) &&
+        incoming().professions is list && incoming().professions.size() <= 100 &&
+        incoming().customFields is list && incoming().customFields.size() <= 50 &&
+        incoming().updatedAt == request.time &&
+        incoming().updatedBy == request.auth.uid;
+    }
+
     // Trusted Admin Roster (Super Admin only for mutations)
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
@@ -306,7 +321,7 @@ service cloud.firestore {
             'bloodGroup', 'currentDistrict', 'currentCountry',
             'permanentDistrict', 'permanentCountry', 'profession',
             'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
-            'approvalStatus', 'memberCode', 'updatedAt'
+            'customFields', 'approvalStatus', 'memberCode', 'updatedAt'
           ])
         ) ||
         (
@@ -318,7 +333,7 @@ service cloud.firestore {
             'bloodGroup', 'currentDistrict', 'currentCountry',
             'permanentDistrict', 'permanentCountry', 'profession',
             'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
-            'updatedAt'
+            'customFields', 'updatedAt'
           ])
         )
       );

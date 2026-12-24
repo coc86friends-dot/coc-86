@@ -8,14 +8,29 @@ export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'O+' | 'O-' | 'AB+' | 'AB-';
 
-export type ProfessionKey =
-  | 'Doctor'
-  | 'Engineer'
-  | 'Businessman'
-  | 'Service Holder'
-  | 'Entrepreneur'
-  | 'Teacher'
-  | 'Others';
+export type ProfessionKey = string;
+
+export interface ProfessionOption {
+  value: string;
+  en: string;
+  bn: string;
+}
+
+export type CustomFieldType = 'text' | 'number' | 'date';
+
+export interface CustomProfileField {
+  id: string;
+  labelBn: string;
+  labelEn: string;
+  type: CustomFieldType;
+}
+
+export interface FormConfig {
+  professions: ProfessionOption[];
+  customFields: CustomProfileField[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
 
 export type PageId =
   | 'home'
@@ -77,6 +92,7 @@ export interface MemberProfile {
   sonName?: string;
   daughterName?: string;
   photoUrl?: string;
+  customFields?: Record<string, string>;
   approvalStatus: ApprovalStatus;
   role: MemberRole;
   memberCode?: string;

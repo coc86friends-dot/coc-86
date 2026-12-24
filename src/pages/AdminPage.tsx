@@ -10,10 +10,27 @@ import {
   Users,
   Settings,
   CheckCheck,
+  UserPlus,
+  Pencil,
+  SlidersHorizontal,
+  Briefcase,
+  ListPlus,
+  AlertTriangle,
 } from 'lucide-react';
-import { AdminNotification, Language, MemberProfile, NoticeItem, SiteConfig } from '../types';
+import {
+  AdminNotification,
+  CustomFieldType,
+  CustomProfileField,
+  FormConfig,
+  Language,
+  MemberProfile,
+  NoticeItem,
+  ProfessionOption,
+  SiteConfig,
+} from '../types';
 import { t } from '../utils/translations';
 import { TranslateButton } from '../components/PWAInstallBanner';
+import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
 
 interface AdminPageProps {
   lang: Language;
@@ -21,20 +38,26 @@ interface AdminPageProps {
   notifications: AdminNotification[];
   notices: NoticeItem[];
   siteConfig: SiteConfig;
+  formConfig: FormConfig;
   isRealSuperAdmin: boolean;
   onApproveMember: (id: string) => Promise<void>;
   onRejectMember: (id: string) => Promise<void>;
   onToggleAssistantAdmin: (member: MemberProfile) => Promise<void>;
+  onAddMemberByAdmin: (data: AdminMemberFormData) => Promise<void>;
+  onUpdateMemberByAdmin: (id: string, data: AdminMemberFormData) => Promise<void>;
   onDeleteMember: (id: string) => Promise<void>;
+  onSaveFormConfig: (config: FormConfig) => Promise<void>;
   onMarkAllNotificationsRead: () => Promise<void>;
   onDeleteNotification: (id: string) => Promise<void>;
-  onAddNotice: (notice: Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  onAddNotice: (
+    notice: Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
+  ) => Promise<void>;
   onDeleteNotice: (id: string) => Promise<void>;
   onSaveConfig: (config: SiteConfig) => Promise<void>;
   onSeedToFirestore?: () => Promise<void>;
 }
 
-type AdminTab = 'members' | 'notifications' | 'notices' | 'settings';
+type AdminTab = 'members' | 'formConfig' | 'notifications' | 'notices' | 'settings';
 
 export const AdminPage: React.FC<AdminPageProps> = ({
   lang,
@@ -42,11 +65,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   notifications,
   notices,
   siteConfig,
+  formConfig,
   isRealSuperAdmin,
   onApproveMember,
   onRejectMember,
   onToggleAssistantAdmin,
+  onAddMemberByAdmin,
+  onUpdateMemberByAdmin,
   onDeleteMember,
+  onSaveFormConfig,
   onMarkAllNotificationsRead,
   onDeleteNotification,
   onAddNotice,
@@ -68,9 +95,120 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Add / Edit / Delete Member modal states
+  const [showAddMemberModal, setShowAddMemberModal] = useState(false);
+  const [editingMember, setEditingMember] = useState<MemberProfile | null>(null);
+  const [deletingMember, setDeletingMember] = useState<MemberProfile | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  // Dynamic Professions Manager states
+  const [newProfBn, setNewProfBn] = useState('');
+  const [newProfEn, setNewProfEn] = useState('');
+  const [profBusy, setProfBusy] = useState(false);
+
+  // Dynamic Custom Optional Fields Manager states
+  const [newFieldBn, setNewFieldBn] = useState('');
+  const [newFieldEn, setNewFieldEn] = useState('');
+  const [newFieldType, setNewFieldType] = useState<CustomFieldType>('text');
+  const [fieldBusy, setFieldBusy] = useState(false);
+
   const pending = members.filter((m) => m.approvalStatus === 'pending');
   const approved = members.filter((m) => m.approvalStatus === 'approved');
   const unreadNotifs = notifications.filter((n) => !n.read).length;
+
+  const handleConfirmDeleteMember = async () => {
+    if (!deletingMember) return;
+    setDeleteBusy(true);
+    try {
+      await onDeleteMember(deletingMember.id);
+      setStatusMsg(
+        t(lang, 'সদস্যের প্রোফাইল স্থায়ীভাবে মুছে ফেলা হয়েছে।', 'Member profile permanently deleted.')
+      );
+      setDeletingMember(null);
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const handleAddProfession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const bn = newProfBn.trim();
+    const en = newProfEn.trim();
+    if (!bn || !en) return;
+    const exists = formConfig.professions.some(
+      (p) => p.en.toLowerCase() === en.toLowerCase() || p.bn === bn
+    );
+    if (exists) {
+      setStatusMsg(t(lang, 'এই পেশাটি ইতিমধ্যেই তালিকায় আছে।', 'This profession already exists.'));
+      return;
+    }
+    setProfBusy(true);
+    try {
+      const next: ProfessionOption[] = [...formConfig.professions, { value: en, en, bn }];
+      await onSaveFormConfig({ ...formConfig, professions: next });
+      setNewProfBn('');
+      setNewProfEn('');
+      setStatusMsg(t(lang, 'নতুন পেশা তালিকায় যুক্ত হয়েছে।', 'New profession added.'));
+    } finally {
+      setProfBusy(false);
+    }
+  };
+
+  const handleRemoveProfession = async (value: string) => {
+    if (formConfig.professions.length <= 1) {
+      setStatusMsg(
+        t(lang, 'অন্তত একটি পেশা তালিকায় থাকতে হবে।', 'At least one profession must remain.')
+      );
+      return;
+    }
+    setProfBusy(true);
+    try {
+      const next = formConfig.professions.filter((p) => p.value !== value);
+      await onSaveFormConfig({ ...formConfig, professions: next });
+      setStatusMsg(t(lang, 'পেশা তালিকা থেকে সরানো হয়েছে।', 'Profession removed.'));
+    } finally {
+      setProfBusy(false);
+    }
+  };
+
+  const handleAddCustomField = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const labelBn = newFieldBn.trim();
+    const labelEn = newFieldEn.trim();
+    if (!labelBn || !labelEn) return;
+    setFieldBusy(true);
+    try {
+      const id = `cf_${Date.now()}`;
+      const nextField: CustomProfileField = { id, labelBn, labelEn, type: newFieldType };
+      await onSaveFormConfig({
+        ...formConfig,
+        customFields: [...formConfig.customFields, nextField],
+      });
+      setNewFieldBn('');
+      setNewFieldEn('');
+      setNewFieldType('text');
+      setStatusMsg(
+        t(
+          lang,
+          'নতুন ঐচ্ছিক ফিল্ড যুক্ত হয়েছে। এখন সব সদস্যের প্রোফাইল এডিট ফর্মে এটি দেখা যাবে।',
+          'Custom optional field added. It is now live on all Edit Profile forms.'
+        )
+      );
+    } finally {
+      setFieldBusy(false);
+    }
+  };
+
+  const handleRemoveCustomField = async (id: string) => {
+    setFieldBusy(true);
+    try {
+      const next = formConfig.customFields.filter((f) => f.id !== id);
+      await onSaveFormConfig({ ...formConfig, customFields: next });
+      setStatusMsg(t(lang, 'ঐচ্ছিক ফিল্ডটি সরানো হয়েছে।', 'Custom field removed.'));
+    } finally {
+      setFieldBusy(false);
+    }
+  };
 
   const handleNoticeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,13 +257,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   return (
     <div className="space-y-8 pb-16">
-      <div className="border-b border-slate-200 pb-5">
-        <p className="text-sm font-medium text-[#7A1C24]">
-          {t(lang, 'ব্যবস্থাপনা ও নিয়ন্ত্রণ', 'Management Console')}
-        </p>
-        <h1 className="mt-1 font-display text-3xl md:text-4xl font-bold text-[#0F172A]">
-          {t(lang, 'অ্যাডমিন প্যানেল', 'Admin Panel')}
-        </h1>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-5">
+        <div>
+          <p className="text-sm font-medium text-[#7A1C24]">
+            {t(lang, 'ব্যবস্থাপনা ও নিয়ন্ত্রণ', 'Management Console')}
+          </p>
+          <h1 className="mt-1 font-display text-3xl md:text-4xl font-bold text-[#0F172A]">
+            {t(lang, 'অ্যাডমিন প্যানেল', 'Admin Panel')}
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowAddMemberModal(true)}
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+        >
+          <UserPlus className="w-4 h-4" />
+          <span>{t(lang, '+ নতুন সদস্য যোগ করুন', '+ Add New Member')}</span>
+        </button>
       </div>
 
       {statusMsg && (
@@ -152,6 +300,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               {pending.length}
             </span>
           )}
+        </button>
+
+        <button
+          onClick={() => setTab('formConfig')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+            tab === 'formConfig' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
+          }`}
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+          {t(lang, 'পেশা ও ঐচ্ছিক ফিল্ড', 'Professions & Fields')}
         </button>
 
         <button
@@ -205,17 +363,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             ) : (
               <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
                 {pending.map((m) => (
-                  <div key={m.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div
+                    key={m.id}
+                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
                     <div>
                       <div className="font-semibold text-base text-[#0F172A]">
                         {m.fullNameEn} · {m.fullNameBn}
                       </div>
                       <div className="text-sm text-slate-600 mt-0.5 tabular-nums">
-                        {m.nickname} · {m.bloodGroup} · {m.currentDistrict}, {m.currentCountry} · {m.whatsapp}
+                        {m.nickname} · {m.bloodGroup} · {m.currentDistrict}, {m.currentCountry} ·{' '}
+                        {m.whatsapp}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
+                        type="button"
                         onClick={() => onApproveMember(m.id)}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium cursor-pointer"
                       >
@@ -223,11 +386,28 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         {t(lang, 'অনুমোদন', 'Approve')}
                       </button>
                       <button
+                        type="button"
                         onClick={() => onRejectMember(m.id)}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                         {t(lang, 'বাতিল', 'Reject')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingMember(m)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#FDBA8C] bg-[#FFF4ED] text-[#B84919] hover:bg-[#FFE9D9] text-sm font-medium cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        {t(lang, 'এডিট', 'Edit')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingMember(m)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-sm font-medium cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {t(lang, 'ডিলিট', 'Delete')}
                       </button>
                     </div>
                   </div>
@@ -239,7 +419,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           {/* Approved Roster & Assistant Admin Promotion */}
           <section className="space-y-4">
             <h2 className="font-display text-2xl font-semibold text-[#0F172A]">
-              {t(lang, 'অনুমোদিত সদস্য ও সহকারী অ্যাডমিন নিয়োগ', 'Approved Members & Roles')} ({approved.length})
+              {t(lang, 'অনুমোদিত সদস্য ও সহকারী অ্যাডমিন নিয়োগ', 'Approved Members & Roles')} (
+              {approved.length})
             </h2>
             <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -262,10 +443,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       </td>
                       <td className="py-4 px-5">
                         <div className="font-semibold text-[#0F172A]">{m.fullNameEn}</div>
-                        <div className="text-slate-500">{m.fullNameBn} ({m.nickname})</div>
+                        <div className="text-slate-500">
+                          {m.fullNameBn} ({m.nickname})
+                        </div>
                       </td>
                       <td className="py-4 px-5 tabular-nums text-slate-700">
-                        <span className="font-semibold text-rose-700">{m.bloodGroup}</span> · {m.currentDistrict}
+                        <span className="font-semibold text-rose-700">{m.bloodGroup}</span> ·{' '}
+                        {m.currentDistrict}
                       </td>
                       <td className="py-4 px-5 text-slate-700 font-medium">
                         {m.role === 'super_admin'
@@ -274,33 +458,242 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             ? t(lang, 'সহকারী অ্যাডমিন', 'Assistant Admin')
                             : t(lang, 'সদস্য', 'Member')}
                       </td>
-                      <td className="py-4 px-5 text-right whitespace-nowrap space-x-2">
-                        {m.role !== 'super_admin' && (
+                      <td className="py-4 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
                           <button
-                            onClick={() => onToggleAssistantAdmin(m)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-medium cursor-pointer"
+                            type="button"
+                            onClick={() => setEditingMember(m)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#FDBA8C] bg-[#FFF4ED] text-[#B84919] hover:bg-[#FFE9D9] text-xs font-semibold cursor-pointer"
                           >
-                            <ShieldCheck className="w-3.5 h-3.5 text-[#116530]" />
-                            {m.role === 'assistant_admin'
-                              ? t(lang, 'অ্যাডমিন সরান', 'Revoke Admin')
-                              : t(lang, 'সহকারী অ্যাডমিন বানান', 'Make Asst. Admin')}
+                            <Pencil className="w-3.5 h-3.5" />
+                            {t(lang, 'এডিট', 'Edit')}
                           </button>
-                        )}
-                        {m.role !== 'super_admin' && (
+                          {m.role !== 'super_admin' && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleAssistantAdmin(m)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-medium cursor-pointer"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5 text-[#116530]" />
+                              {m.role === 'assistant_admin'
+                                ? t(lang, 'অ্যাডমিন সরান', 'Revoke Admin')
+                                : t(lang, 'সহকারী অ্যাডমিন বানান', 'Make Asst. Admin')}
+                            </button>
+                          )}
                           <button
-                            onClick={() => onDeleteMember(m.id)}
+                            type="button"
+                            onClick={() => setDeletingMember(m)}
                             aria-label="Delete member"
-                            className="inline-flex items-center p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {t(lang, 'ডিলিট', 'Delete')}
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))}
+                  {approved.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-500">
+                        {t(lang, 'এখনো কোনো অনুমোদিত সদস্য নেই।', 'No approved members yet.')}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
+          </section>
+        </div>
+      )}
+
+      {/* FORM CONFIG TAB: Professions & Custom Optional Profile Fields */}
+      {tab === 'formConfig' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* 1. Manage Professions List */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+            <div>
+              <h2 className="font-display text-xl font-bold text-[#0F294A] flex items-center gap-2">
+                <Briefcase className="w-5 h-5 text-[#116530]" />
+                {t(lang, 'পেশার তালিকা ব্যবস্থাপনা', 'Manage Professions List')}
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                {t(
+                  lang,
+                  'এখানে পেশা যোগ বা বাদ দিলে নিবন্ধন ফর্ম, প্রোফাইল এডিট ও ডিরেক্টরি ফিল্টারে তা সাথে সাথে আপডেট হবে।',
+                  'Changes update the Registration Form, Edit Profile Form, and Directory Filter in real time.'
+                )}
+              </p>
+            </div>
+
+            <form onSubmit={handleAddProfession} className="space-y-3 bg-[#F8FAFC] p-4 rounded-xl border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {t(lang, 'পেশার নাম (বাংলা) *', 'Profession (Bengali) *')}
+                  </label>
+                  <input
+                    required
+                    value={newProfBn}
+                    onChange={(e) => setNewProfBn(e.target.value)}
+                    placeholder="যেমন: আইনজীবী"
+                    className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {t(lang, 'Profession (English) *', 'Profession (English) *')}
+                  </label>
+                  <input
+                    required
+                    value={newProfEn}
+                    onChange={(e) => setNewProfEn(e.target.value)}
+                    placeholder="e.g. Lawyer"
+                    className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={profBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <Plus className="w-4 h-4" />
+                {t(lang, 'নতুন পেশা যোগ করুন', 'Add Profession')}
+              </button>
+            </form>
+
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+              {formConfig.professions.map((p) => (
+                <div
+                  key={p.value}
+                  className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-slate-900">{p.bn}</span>
+                    <span className="text-slate-400 mx-1.5">·</span>
+                    <span className="text-slate-600 text-sm">{p.en}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={profBusy || formConfig.professions.length <= 1}
+                    onClick={() => handleRemoveProfession(p.value)}
+                    aria-label={`Remove ${p.en}`}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 2. Manage Dynamic Optional Profile Fields */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+            <div>
+              <h2 className="font-display text-xl font-bold text-[#0F294A] flex items-center gap-2">
+                <ListPlus className="w-5 h-5 text-[#D95D24]" />
+                {t(lang, 'ঐচ্ছিক প্রোফাইল ফিল্ড ব্যবস্থাপনা', 'Custom Optional Profile Fields')}
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                {t(
+                  lang,
+                  'নতুন যেকোনো ঐচ্ছিক ফিল্ড (যেমন: জন্মতারিখ, স্কুল সেকশন, ফেসবুক আইডি) যোগ করলে তা প্রতিটি সদস্যের "প্রোফাইল এডিট করুন" ফর্মে স্বয়ংক্রিয়ভাবে যুক্ত হবে।',
+                  'Any optional field added here automatically appears in every member Edit Profile form and full profile view.'
+                )}
+              </p>
+            </div>
+
+            <form onSubmit={handleAddCustomField} className="space-y-3 bg-[#F8FAFC] p-4 rounded-xl border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {t(lang, 'ফিল্ডের নাম (বাংলা) *', 'Field Label (Bengali) *')}
+                  </label>
+                  <input
+                    required
+                    value={newFieldBn}
+                    onChange={(e) => setNewFieldBn(e.target.value)}
+                    placeholder="যেমন: জন্ম তারিখ"
+                    className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {t(lang, 'Field Label (English) *', 'Field Label (English) *')}
+                  </label>
+                  <input
+                    required
+                    value={newFieldEn}
+                    onChange={(e) => setNewFieldEn(e.target.value)}
+                    placeholder="e.g. Date of Birth"
+                    className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="flex-1 min-w-[160px]">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {t(lang, 'ফিল্ডের ধরন', 'Field Type')}
+                  </label>
+                  <select
+                    value={newFieldType}
+                    onChange={(e) => setNewFieldType(e.target.value as CustomFieldType)}
+                    className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                  >
+                    <option value="text">{t(lang, 'টেক্সট (Text)', 'Text')}</option>
+                    <option value="number">{t(lang, 'সংখ্যা (Number)', 'Number')}</option>
+                    <option value="date">{t(lang, 'তারিখ (Date)', 'Date')}</option>
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  disabled={fieldBusy}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D95D24] hover:bg-[#B84919] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  <Plus className="w-4 h-4" />
+                  {t(lang, 'নতুন ফিল্ড যোগ করুন', 'Add Custom Field')}
+                </button>
+              </div>
+            </form>
+
+            {formConfig.customFields.length === 0 ? (
+              <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-sm text-slate-500">
+                {t(
+                  lang,
+                  'এখনো কোনো অতিরিক্ত ঐচ্ছিক ফিল্ড যোগ করা হয়নি।',
+                  'No custom optional fields added yet.'
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+                {formConfig.customFields.map((field) => (
+                  <div
+                    key={field.id}
+                    className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-900">{field.labelBn}</span>
+                        <span className="text-slate-500 text-sm">({field.labelEn})</span>
+                        <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[#0F294A]/10 text-[#0F294A]">
+                          {field.type}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={fieldBusy}
+                      onClick={() => handleRemoveCustomField(field.id)}
+                      aria-label={`Remove ${field.labelEn}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -377,48 +770,104 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* NOTICES TAB */}
       {tab === 'notices' && (
         <div className="space-y-8">
-          <form onSubmit={handleNoticeSubmit} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+          <form
+            onSubmit={handleNoticeSubmit}
+            className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
+          >
             <h2 className="font-display text-xl font-semibold text-[#116530]">
               {t(lang, 'নতুন নোটিশ প্রকাশ করুন', 'Publish New Notice')}
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">শিরোনাম (বাংলা) *</label>
-                <input required value={noticeTitleBn} onChange={(e) => setNoticeTitleBn(e.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300" />
+                <label className="block text-sm font-semibold text-slate-700 mb-1">
+                  শিরোনাম (বাংলা) *
+                </label>
+                <input
+                  required
+                  value={noticeTitleBn}
+                  onChange={(e) => setNoticeTitleBn(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
+                />
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-sm font-semibold text-slate-700">Title (English) *</label>
-                  <TranslateButton sourceText={noticeTitleBn} sourceLang="bn" targetLang="en" onTranslated={setNoticeTitleEn} />
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Title (English) *
+                  </label>
+                  <TranslateButton
+                    sourceText={noticeTitleBn}
+                    sourceLang="bn"
+                    targetLang="en"
+                    onTranslated={setNoticeTitleEn}
+                  />
                 </div>
-                <input required value={noticeTitleEn} onChange={(e) => setNoticeTitleEn(e.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300" />
+                <input
+                  required
+                  value={noticeTitleEn}
+                  onChange={(e) => setNoticeTitleEn(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
+                />
               </div>
             </div>
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">বিস্তারিত (বাংলা) *</label>
-              <textarea required rows={3} value={noticeBodyBn} onChange={(e) => setNoticeBodyBn(e.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300" />
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
+                বিস্তারিত (বাংলা) *
+              </label>
+              <textarea
+                required
+                rows={3}
+                value={noticeBodyBn}
+                onChange={(e) => setNoticeBodyBn(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
+              />
             </div>
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-sm font-semibold text-slate-700">Body (English) *</label>
-                <TranslateButton sourceText={noticeBodyBn} sourceLang="bn" targetLang="en" onTranslated={setNoticeBodyEn} />
+                <label className="block text-sm font-semibold text-slate-700">
+                  Body (English) *
+                </label>
+                <TranslateButton
+                  sourceText={noticeBodyBn}
+                  sourceLang="bn"
+                  targetLang="en"
+                  onTranslated={setNoticeBodyEn}
+                />
               </div>
-              <textarea required rows={3} value={noticeBodyEn} onChange={(e) => setNoticeBodyEn(e.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300" />
+              <textarea
+                required
+                rows={3}
+                value={noticeBodyEn}
+                onChange={(e) => setNoticeBodyEn(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
+              />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
               <div className="flex items-center gap-4">
-                <select value={noticeCategory} onChange={(e) => setNoticeCategory(e.target.value as NoticeItem['category'])} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm">
+                <select
+                  value={noticeCategory}
+                  onChange={(e) => setNoticeCategory(e.target.value as NoticeItem['category'])}
+                  className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
+                >
                   <option value="general">General / সাধারণ</option>
                   <option value="reunion">Reunion / পুনর্মিলনী</option>
                   <option value="welfare">Welfare / কল্যাণ</option>
                   <option value="memorial">Memorial / স্মরণসভা</option>
                 </select>
                 <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                  <input type="checkbox" checked={noticePinned} onChange={(e) => setNoticePinned(e.target.checked)} className="w-4 h-4 rounded" />
+                  <input
+                    type="checkbox"
+                    checked={noticePinned}
+                    onChange={(e) => setNoticePinned(e.target.checked)}
+                    className="w-4 h-4 rounded"
+                  />
                   {t(lang, 'উপরে পিন করুন', 'Pin to top')}
                 </label>
               </div>
-              <button type="submit" disabled={busy} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium cursor-pointer">
+              <button
+                type="submit"
+                disabled={busy}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium cursor-pointer"
+              >
                 <Plus className="w-4 h-4" />
                 {t(lang, 'প্রকাশ করুন', 'Publish Notice')}
               </button>
@@ -429,10 +878,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {notices.map((n) => (
               <div key={n.id} className="p-5 flex items-start justify-between gap-4">
                 <div>
-                  <div className="text-xs text-slate-500">{n.dateLabel} · {n.category}</div>
-                  <div className="font-semibold text-base text-[#0F172A] mt-0.5">{t(lang, n.titleBn, n.titleEn)}</div>
+                  <div className="text-xs text-slate-500">
+                    {n.dateLabel} · {n.category}
+                  </div>
+                  <div className="font-semibold text-base text-[#0F172A] mt-0.5">
+                    {t(lang, n.titleBn, n.titleEn)}
+                  </div>
                 </div>
-                <button onClick={() => onDeleteNotice(n.id)} aria-label="Delete notice" className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer">
+                <button
+                  onClick={() => onDeleteNotice(n.id)}
+                  aria-label="Delete notice"
+                  className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                >
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -444,23 +901,54 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* SETTINGS TAB */}
       {tab === 'settings' && (
         <div className="space-y-6">
-          <form onSubmit={handleSaveSettings} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+          <form
+            onSubmit={handleSaveSettings}
+            className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5"
+          >
             <h2 className="font-display text-xl font-semibold text-[#116530]">
               {t(lang, 'অফিশিয়াল লোগো ও সামাজিক গ্রুপ লিংক', 'Official Logo & Social Group Links')}
             </h2>
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">Custom COC 86 Logo URL (optional)</label>
-              <input type="url" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://..." className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300" />
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
+                Custom COC 86 Logo URL (optional)
+              </label>
+              <input
+                type="url"
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
+              />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">Official Facebook Group URL</label>
-              <input type="url" required value={fbUrl} onChange={(e) => setFbUrl(e.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300" />
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
+                Official Facebook Group URL
+              </label>
+              <input
+                type="url"
+                required
+                value={fbUrl}
+                onChange={(e) => setFbUrl(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
+              />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">Official WhatsApp Group URL</label>
-              <input type="url" required value={waUrl} onChange={(e) => setWaUrl(e.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300" />
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
+                Official WhatsApp Group URL
+              </label>
+              <input
+                type="url"
+                required
+                value={waUrl}
+                onChange={(e) => setWaUrl(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
+              />
             </div>
-            <button type="submit" disabled={busy} className="px-6 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium cursor-pointer">
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-6 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium cursor-pointer"
+            >
               {t(lang, 'সেটিংস সংরক্ষণ করুন', 'Save Settings')}
             </button>
           </form>
@@ -484,7 +972,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 type="button"
                 onClick={async () => {
                   await onSeedToFirestore();
-                  setStatusMsg(t(lang, 'নমুনা তথ্য ক্লাউডে সফলভাবে সংরক্ষিত হয়েছে।', 'Initial archive seeded to Firestore.'));
+                  setStatusMsg(
+                    t(
+                      lang,
+                      'নমুনা তথ্য ক্লাউডে সফলভাবে সংরক্ষিত হয়েছে।',
+                      'Initial archive seeded to Firestore.'
+                    )
+                  );
                 }}
                 className="px-5 py-2.5 rounded-lg bg-[#D95D24] hover:bg-[#B84919] text-white text-sm font-semibold shrink-0 cursor-pointer"
               >
@@ -492,6 +986,95 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Add Member Modal */}
+      {showAddMemberModal && (
+        <MemberFormModal
+          lang={lang}
+          mode="create"
+          professions={formConfig.professions}
+          customFields={formConfig.customFields}
+          onClose={() => setShowAddMemberModal(false)}
+          onSave={async (data) => {
+            await onAddMemberByAdmin(data);
+            setStatusMsg(
+              t(
+                lang,
+                'নতুন সদস্য অনুমোদিত অবস্থায় সফলভাবে যুক্ত হয়েছে।',
+                'New member added and approved successfully.'
+              )
+            );
+          }}
+        />
+      )}
+
+      {/* Edit Any Member Modal */}
+      {editingMember && (
+        <MemberFormModal
+          lang={lang}
+          mode="edit"
+          member={editingMember}
+          professions={formConfig.professions}
+          customFields={formConfig.customFields}
+          onClose={() => setEditingMember(null)}
+          onSave={async (data) => {
+            await onUpdateMemberByAdmin(editingMember.id, data);
+            setStatusMsg(
+              t(lang, 'সদস্যের তথ্য সফলভাবে হালনাগাদ হয়েছে।', 'Member profile updated successfully.')
+            );
+          }}
+        />
+      )}
+
+      {/* Delete Member Confirmation Modal */}
+      {deletingMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold text-[#0F172A]">
+                  {t(lang, 'প্রোফাইল মুছে ফেলার নিশ্চিতকরণ', 'Confirm Profile Deletion')}
+                </h3>
+                <p className="text-sm text-slate-700 mt-1.5 leading-relaxed">
+                  {t(
+                    lang,
+                    'আপনি কি নিশ্চিতভাবে এই সদস্যের প্রোফাইলটি মুছে ফেলতে চান?',
+                    'Are you sure you want to permanently delete this member profile?'
+                  )}
+                </p>
+                <p className="text-sm font-semibold text-[#0F294A] mt-2">
+                  {deletingMember.memberCode ? `${deletingMember.memberCode} · ` : ''}
+                  {deletingMember.fullNameBn} ({deletingMember.fullNameEn})
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeletingMember(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-semibold cursor-pointer"
+              >
+                {t(lang, 'না, বাতিল করুন', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={handleConfirmDeleteMember}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+              >
+                <Trash2 className="w-4 h-4" />
+                {deleteBusy
+                  ? t(lang, 'মুছে ফেলা হচ্ছে...', 'Deleting...')
+                  : t(lang, 'হ্যাঁ, মুছে ফেলুন', 'Yes, Delete')}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

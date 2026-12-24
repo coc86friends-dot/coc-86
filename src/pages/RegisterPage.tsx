@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Info } from 'lucide-react';
-import { BloodGroup, Language, MemberProfile, ProfessionKey } from '../types';
+import { BloodGroup, Language, MemberProfile, ProfessionOption } from '../types';
 import { BLOOD_GROUPS, PROFESSION_OPTIONS, t } from '../utils/translations';
 import { EmailRegisterPayload } from '../components/AuthPortalCard';
 
@@ -8,6 +8,7 @@ interface RegisterPageProps {
   lang: Language;
   defaultEmail?: string;
   isSignedIn: boolean;
+  professions?: ProfessionOption[];
   onSubmitProfile: (
     data: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
   ) => Promise<void>;
@@ -19,6 +20,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   lang,
   defaultEmail = '',
   isSignedIn,
+  professions = PROFESSION_OPTIONS,
   onSubmitProfile,
   onEmailRegister,
   onGoToProfile,
@@ -34,7 +36,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [currentCountry, setCurrentCountry] = useState('Bangladesh');
   const [permanentDistrict, setPermanentDistrict] = useState('Chattogram');
   const [permanentCountry, setPermanentCountry] = useState('Bangladesh');
-  const [profession, setProfession] = useState<ProfessionKey>('Service Holder');
+  const [profession, setProfession] = useState<string>(professions[0]?.value || 'Service Holder');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -329,10 +331,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           <select
             required
             value={profession}
-            onChange={(e) => setProfession(e.target.value as ProfessionKey)}
+            onChange={(e) => setProfession(e.target.value)}
             className="w-full md:w-1/2 px-4 py-3 rounded-lg border border-slate-300 bg-white text-base focus:outline-none focus:ring-2 focus:ring-[#116530]"
           >
-            {PROFESSION_OPTIONS.map((p) => (
+            {professions.map((p) => (
               <option key={p.value} value={p.value}>
                 {p.bn} ({p.en})
               </option>
