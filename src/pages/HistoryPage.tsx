@@ -1,9 +1,33 @@
 import React, { useState } from 'react';
 import { Pencil, Save, X, Plus, Trash2 } from 'lucide-react';
 import { Language, SiteConfig, TimelineEntry } from '../types';
-import { t } from '../utils/translations';
+import { requestSmartTranslation, t } from '../utils/translations';
 import { TranslateButton } from '../components/PWAInstallBanner';
 import { HERITAGE_IMAGES } from '../data/seedData';
+
+const BN_DIGIT_MAP: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+function parseMilestoneYear(rawYear: string): number {
+  if (!rawYear) return Number.POSITIVE_INFINITY;
+  const normalized = rawYear.replace(/[০-৯]/g, (d) => BN_DIGIT_MAP[d] ?? d);
+  const match = normalized.match(/\d{1,4}/);
+  return match ? Number(match[0]) : Number.POSITIVE_INFINITY;
+}
+
+function sortMilestonesAsc(items: TimelineEntry[] = []): TimelineEntry[] {
+  return [...items].sort((a, b) => parseMilestoneYear(a.year) - parseMilestoneYear(b.year));
+}
 
 interface HistoryPageProps {
   lang: Language;
@@ -21,18 +45,101 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<SiteConfig>(siteConfig);
   const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [dirtyBnTitles, setDirtyBnTitles] = useState<Set<string>>(new Set());
+  const [dirtyBnDescs, setDirtyBnDescs] = useState<Set<string>>(new Set());
+  const [manualEnTitles, setManualEnTitles] = useState<Set<string>>(new Set());
+  const [manualEnDescs, setManualEnDescs] = useState<Set<string>>(new Set());
 
   const openEdit = () => {
-    setDraft(siteConfig);
+    setDraft({
+      ...siteConfig,
+      timelineItems: sortMilestonesAsc(siteConfig.timelineItems || []),
+    });
+    setDirtyBnTitles(new Set());
+    setDirtyBnDescs(new Set());
+    setManualEnTitles(new Set());
+    setManualEnDescs(new Set());
+    setSaveNotice(null);
     setEditing(true);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaveNotice(null);
     try {
-      await onSaveConfig(draft);
-      setEditing(false);
+      const originalMap = new Map(
+        (siteConfig.timelineItems || []).map((item) => [item.id, item])
+      );
+      let translationFailed = false;
+
+      const translatedItems = await Promise.all(
+        (draft.timelineItems || []).map(async (item) => {
+          const original = originalMap.get(item.id);
+          let titleEn = item.titleEn;
+          let descriptionEn = item.descriptionEn;
+
+          const shouldTranslateTitle =
+            item.titleBn.trim().length > 0 &&
+            (!titleEn.trim() ||
+              (dirtyBnTitles.has(item.id) &&
+                !manualEnTitles.has(item.id) &&
+                titleEn === (original?.titleEn ?? '')));
+
+          const shouldTranslateDesc =
+            item.descriptionBn.trim().length > 0 &&
+            (!descriptionEn.trim() ||
+              (dirtyBnDescs.has(item.id) &&
+                !manualEnDescs.has(item.id) &&
+                descriptionEn === (original?.descriptionEn ?? '')));
+
+          if (shouldTranslateTitle) {
+            try {
+              titleEn = await requestSmartTranslation(item.titleBn, 'bn', 'en');
+            } catch {
+              translationFailed = true;
+            }
+          }
+
+          if (shouldTranslateDesc) {
+            try {
+              descriptionEn = await requestSmartTranslation(item.descriptionBn, 'bn', 'en');
+            } catch {
+              translationFailed = true;
+            }
+          }
+
+          return {
+            ...item,
+            titleEn,
+            descriptionEn,
+          };
+        })
+      );
+
+      const updatedConfig: SiteConfig = {
+        ...draft,
+        timelineItems: sortMilestonesAsc(translatedItems),
+      };
+
+      await onSaveConfig(updatedConfig);
+      setDraft(updatedConfig);
+      setDirtyBnTitles(new Set());
+      setDirtyBnDescs(new Set());
+      setManualEnTitles(new Set());
+      setManualEnDescs(new Set());
+      if (translationFailed) {
+        setSaveNotice(
+          t(
+            lang,
+            'মাইলফলক সংরক্ষণ হয়েছে, তবে কিছু স্বয়ংক্রিয় ইংরেজি অনুবাদ সম্পন্ন হয়নি। পুনরায় অনুবাদ বাটন ব্যবহার করুন।',
+            'Milestones saved, though some automatic English translations could not be completed. Please try the Auto-Translate button.'
+          )
+        );
+      } else {
+        setEditing(false);
+      }
     } finally {
       setSaving(false);
     }
@@ -53,7 +160,23 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     }));
   };
 
-  const updateTimeline = (id: string, patch: Partial<TimelineEntry>) => {
+  const updateTimeline = (
+    id: string,
+    patch: Partial<TimelineEntry>,
+    meta?: { source?: 'bn' | 'en' | 'auto' }
+  ) => {
+    if ('titleBn' in patch) {
+      setDirtyBnTitles((prev) => new Set(prev).add(id));
+    }
+    if ('descriptionBn' in patch) {
+      setDirtyBnDescs((prev) => new Set(prev).add(id));
+    }
+    if ('titleEn' in patch && (meta?.source === 'en' || meta?.source === 'auto')) {
+      setManualEnTitles((prev) => new Set(prev).add(id));
+    }
+    if ('descriptionEn' in patch && (meta?.source === 'en' || meta?.source === 'auto')) {
+      setManualEnDescs((prev) => new Set(prev).add(id));
+    }
     setDraft((prev) => ({
       ...prev,
       timelineItems: (prev.timelineItems || []).map((item) =>
@@ -69,6 +192,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     }));
   };
 
+  const sortedMilestones = sortMilestonesAsc(siteConfig.timelineItems || []);
   const bodyText = lang === 'bn' ? siteConfig.historyBodyBn : siteConfig.historyBodyEn;
   const paragraphs = bodyText.split(/\n\n+/).filter(Boolean);
 
@@ -212,38 +336,92 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                   </button>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    placeholder="শিরোনাম (বাংলা)"
-                    value={item.titleBn}
-                    onChange={(e) => updateTimeline(item.id, { titleBn: e.target.value })}
-                    className="px-3 py-2 rounded border border-slate-300 bg-white text-sm"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Title (English)"
-                    value={item.titleEn}
-                    onChange={(e) => updateTimeline(item.id, { titleEn: e.target.value })}
-                    className="px-3 py-2 rounded border border-slate-300 bg-white text-sm"
-                  />
-                  <textarea
-                    rows={2}
-                    placeholder="বিবরণ (বাংলা)"
-                    value={item.descriptionBn}
-                    onChange={(e) => updateTimeline(item.id, { descriptionBn: e.target.value })}
-                    className="px-3 py-2 rounded border border-slate-300 bg-white text-sm"
-                  />
-                  <textarea
-                    rows={2}
-                    placeholder="Description (English)"
-                    value={item.descriptionEn}
-                    onChange={(e) => updateTimeline(item.id, { descriptionEn: e.target.value })}
-                    className="px-3 py-2 rounded border border-slate-300 bg-white text-sm"
-                  />
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      শিরোনাম (বাংলা)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="শিরোনাম (বাংলা)"
+                      value={item.titleBn}
+                      onChange={(e) =>
+                        updateTimeline(item.id, { titleBn: e.target.value }, { source: 'bn' })
+                      }
+                      className="w-full px-3 py-2 rounded border border-slate-300 bg-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-medium text-slate-600">
+                        Title (English)
+                      </label>
+                      <TranslateButton
+                        sourceText={item.titleBn}
+                        sourceLang="bn"
+                        targetLang="en"
+                        onTranslated={(val) =>
+                          updateTimeline(item.id, { titleEn: val }, { source: 'auto' })
+                        }
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Title (English — auto-translated on save if blank)"
+                      value={item.titleEn}
+                      onChange={(e) =>
+                        updateTimeline(item.id, { titleEn: e.target.value }, { source: 'en' })
+                      }
+                      className="w-full px-3 py-2 rounded border border-slate-300 bg-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      বিবরণ (বাংলা)
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="বিবরণ (বাংলা)"
+                      value={item.descriptionBn}
+                      onChange={(e) =>
+                        updateTimeline(item.id, { descriptionBn: e.target.value }, { source: 'bn' })
+                      }
+                      className="w-full px-3 py-2 rounded border border-slate-300 bg-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-medium text-slate-600">
+                        Description (English)
+                      </label>
+                      <TranslateButton
+                        sourceText={item.descriptionBn}
+                        sourceLang="bn"
+                        targetLang="en"
+                        onTranslated={(val) =>
+                          updateTimeline(item.id, { descriptionEn: val }, { source: 'auto' })
+                        }
+                      />
+                    </div>
+                    <textarea
+                      rows={2}
+                      placeholder="Description (English — auto-translated on save if blank)"
+                      value={item.descriptionEn}
+                      onChange={(e) =>
+                        updateTimeline(item.id, { descriptionEn: e.target.value }, { source: 'en' })
+                      }
+                      className="w-full px-3 py-2 rounded border border-slate-300 bg-white text-sm"
+                    />
+                  </div>
                 </div>
               </div>
             ))}
           </div>
+
+          {saveNotice && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-900">
+              {saveNotice}
+            </div>
+          )}
 
           <div className="flex items-center justify-end gap-3 pt-2">
             <button
@@ -304,7 +482,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               {t(lang, 'উল্লেখযোগ্য মাইলফলক', 'Journey Milestones')}
             </h2>
             <div className="divide-y divide-slate-200 bg-white border border-slate-200 rounded-2xl">
-              {(siteConfig.timelineItems || []).map((item) => (
+              {sortedMilestones.map((item) => (
                 <div key={item.id} className="p-6 md:p-8 flex flex-col sm:flex-row gap-4 sm:gap-8">
                   <div className="font-display text-3xl font-bold text-[#D95D24] tabular-nums sm:w-28 shrink-0">
                     {item.year}

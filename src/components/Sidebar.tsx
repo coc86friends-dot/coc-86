@@ -152,10 +152,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           onClick={() => handleSelect('history')}
           className={navItemClass(activePage === 'history')}
-          title={t(lang, 'সৃষ্টির ইতিহাস', 'History of COC 86')}
+          title={t(lang, 'সৃষ্টি কথা', 'History of COC 86')}
         >
           <BookOpen className="w-5 h-5 shrink-0" />
-          {!isCollapsed && <span className="truncate">{t(lang, 'সৃষ্টির ইতিহাস', 'History of COC 86')}</span>}
+          {!isCollapsed && <span className="truncate">{t(lang, 'সৃষ্টি কথা', 'History of COC 86')}</span>}
         </button>
 
         <button
