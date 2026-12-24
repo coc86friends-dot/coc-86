@@ -237,23 +237,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </button>
 
-        {/* Personal Dashboard / Edit Profile */}
-        <button
-          type="button"
-          disabled={isPending}
-          aria-disabled={isPending}
-          onClick={() => handleSelect('profile')}
-          className={navItemClass(activePage === 'profile', isPending)}
-          title={lockedTitle(t(lang, 'আমার প্রোফাইল', 'My Profile'))}
-        >
-          <UserCircle2 className="w-5 h-5 shrink-0" />
-          {!isCollapsed && (
-            <>
-              <span className="flex-1 truncate">{t(lang, 'আমার প্রোফাইল', 'My Profile')}</span>
-              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
-            </>
-          )}
-        </button>
+        {/* Personal Dashboard / Edit Profile (hidden for logged-out users) */}
+        {isSignedIn && (
+          <button
+            type="button"
+            disabled={isPending}
+            aria-disabled={isPending}
+            onClick={() => handleSelect('profile')}
+            className={navItemClass(activePage === 'profile', isPending)}
+            title={lockedTitle(t(lang, 'আমার প্রোফাইল', 'My Profile'))}
+          >
+            <UserCircle2 className="w-5 h-5 shrink-0" />
+            {!isCollapsed && (
+              <>
+                <span className="flex-1 truncate">{t(lang, 'আমার প্রোফাইল', 'My Profile')}</span>
+                {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+              </>
+            )}
+          </button>
+        )}
 
         {/* Admin Panel (visible ONLY to Admin & Assistant Admins) */}
         {isAdmin && (

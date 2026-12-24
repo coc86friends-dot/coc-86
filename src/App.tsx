@@ -9,10 +9,12 @@ import {
 } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -315,6 +317,7 @@ function MainApp() {
   // Strict access control — unlocked only for approved members & admins
   const effectiveCanViewPrivate = realIsAdmin || realIsApproved;
   const isPendingApproval = !!user && !effectiveCanViewPrivate;
+  const isSidebarLocked = !user || isPendingApproval;
   const isPendingAllowedPage = (page: PageId) =>
     page === 'home' || page === 'history' || page === 'logo';
   const effectiveIsAdmin = realIsAdmin;
@@ -354,14 +357,67 @@ function MainApp() {
     return t(lang, 'অনুরোধটি সম্পন্ন করা যায়নি। আবার চেষ্টা করুন।', 'Could not complete authentication. Please try again.');
   };
 
+  const formatExactAuthError = (err: unknown): string => {
+    const firebaseErr = err as { code?: string; message?: string };
+    const code = firebaseErr?.code || '';
+    const message = firebaseErr?.message || '';
+    if (code && message) {
+      return `${code}: ${message}`;
+    }
+    return message || code || t(lang, 'লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।', 'Sign-in was cancelled or failed.');
+  };
+
+  // Complete Google Sign-In redirect flow once on mount when returning from mobile browser redirect
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then((result) => {
+        if (!active) return;
+        if (result?.user) {
+          showToast(t(lang, 'সফলভাবে লগইন হয়েছে।', 'Signed in successfully.'));
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error('Google redirect sign-in error:', err);
+        showToast(formatExactAuthError(err));
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Auth actions
   const handleSignIn = async () => {
     try {
       await signInWithPopup(auth, googleProvider);
       showToast(t(lang, 'সফলভাবে লগইন হয়েছে।', 'Signed in successfully.'));
     } catch (err) {
-      console.error(err);
-      const msg = t(lang, 'লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।', 'Sign-in was cancelled or failed.');
+      const code = (err as { code?: string })?.code || '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          showToast(
+            t(
+              lang,
+              'পপআপ ব্লক হওয়ায় Google লগইন পেজে রিডাইরেক্ট করা হচ্ছে...',
+              'Popup blocked — redirecting to Google Sign-In...'
+            )
+          );
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          console.error('Google redirect fallback error:', redirectErr);
+          const msg = formatExactAuthError(redirectErr);
+          showToast(msg);
+          throw new Error(msg);
+        }
+      }
+      console.error('Google sign-in error:', err);
+      const msg = formatExactAuthError(err);
       showToast(msg);
       throw new Error(msg);
     }
@@ -464,23 +520,23 @@ function MainApp() {
     showToast(
       t(
         lang,
-        'অনুমোদনের জন্য অপেক্ষা করুন। অ্যাডমিন অনুমোদন করলে আপনি ফুল এক্সেস পাবেন।',
-        'Please wait for Admin approval. You will get full access once approved.'
+        'অনুমোদনের জন্য অপেক্ষা করুন বা প্রথমে লগইন করুন। অনুমোদন হলে ফুল এক্সেস পাবেন।',
+        'Please wait for Admin approval or log in first. You will get full access once approved.'
       )
     );
   };
 
-  // Keep Pending (unapproved) signed-in users strictly on allowed pages and lock drawer
+  // Keep logged-out and Pending (unapproved) users strictly on allowed pages and lock drawer
   useEffect(() => {
-    if (isPendingApproval) {
+    if (isSidebarLocked) {
       if (sidebarOpenMobile) setSidebarOpenMobile(false);
       if (!isPendingAllowedPage(activePage)) setActivePage('home');
     }
-  }, [isPendingApproval, activePage, sidebarOpenMobile]);
+  }, [isSidebarLocked, activePage, sidebarOpenMobile]);
 
   // Navigation handler
   const handleNavigate = (page: PageId, creativeTab?: CreativeCategory) => {
-    if (isPendingApproval && !isPendingAllowedPage(page)) {
+    if (isSidebarLocked && !isPendingAllowedPage(page)) {
       showPendingAlert();
       return;
     }
@@ -1004,7 +1060,7 @@ function MainApp() {
 
   return (
     <div className={`min-h-screen flex bg-[#F8FAFC] ${lang === 'bn' ? 'lang-bn' : ''}`}>
-      {!isPendingApproval && (
+      {!isSidebarLocked && (
         <Sidebar
           lang={lang}
           logoUrl={siteConfig.logoUrl}
@@ -1037,14 +1093,14 @@ function MainApp() {
             <button
               type="button"
               onClick={() => {
-                if (isPendingApproval) {
+                if (isSidebarLocked) {
                   showPendingAlert();
                   return;
                 }
                 setSidebarOpenMobile(true);
               }}
               className={`lg:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer ${
-                isPendingApproval ? 'opacity-60' : ''
+                isSidebarLocked ? 'opacity-60' : ''
               }`}
               aria-label="Open menu"
             >
@@ -1053,18 +1109,18 @@ function MainApp() {
             <button
               type="button"
               onClick={() => {
-                if (isPendingApproval) {
+                if (isSidebarLocked) {
                   showPendingAlert();
                   return;
                 }
                 setSidebarCollapsed((c) => !c);
               }}
               className={`hidden lg:inline-flex p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer ${
-                isPendingApproval ? 'opacity-60' : ''
+                isSidebarLocked ? 'opacity-60' : ''
               }`}
-              aria-label={isPendingApproval ? 'Open menu' : 'Collapse sidebar'}
+              aria-label={isSidebarLocked ? 'Open menu' : 'Collapse sidebar'}
             >
-              {isPendingApproval ? (
+              {isSidebarLocked ? (
                 <Menu className="w-5 h-5" />
               ) : sidebarCollapsed ? (
                 <PanelLeftOpen className="w-5 h-5" />
