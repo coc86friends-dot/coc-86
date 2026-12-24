@@ -1704,6 +1704,7 @@ function MainApp() {
               works={creativeWorks}
               activeTab={activeCreativeTab}
               isAdmin={effectiveIsAdmin}
+              isSystemSuperAdmin={isSystemSuperAdmin}
               canSubmitWork={effectiveCanViewPrivate}
               currentUid={user?.uid}
               defaultCreatorNameBn={activeProfile?.fullNameBn || ''}

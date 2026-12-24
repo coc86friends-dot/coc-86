@@ -19,6 +19,7 @@ interface CreativeWorksPageProps {
   works: CreativeWork[];
   activeTab: CreativeCategory;
   isAdmin: boolean;
+  isSystemSuperAdmin?: boolean;
   canSubmitWork?: boolean;
   currentUid?: string;
   defaultCreatorNameBn?: string;
@@ -35,6 +36,7 @@ export const CreativeWorksPage: React.FC<CreativeWorksPageProps> = ({
   works,
   activeTab,
   isAdmin,
+  isSystemSuperAdmin = false,
   canSubmitWork = false,
   currentUid,
   defaultCreatorNameBn = '',
@@ -187,7 +189,9 @@ export const CreativeWorksPage: React.FC<CreativeWorksPageProps> = ({
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#116530] text-white text-sm font-semibold hover:bg-[#0B4120] transition-colors cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
-            {t(lang, 'আমার কাজ যোগ করুন', 'Add My Work')}
+            {isSystemSuperAdmin
+              ? t(lang, 'বন্ধুর কাজ যোগ করুন', "Add Friend's Work")
+              : t(lang, 'আমার কাজ যোগ করুন', 'Add My Work')}
           </button>
         )}
       </div>
