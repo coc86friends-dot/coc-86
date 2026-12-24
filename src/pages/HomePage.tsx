@@ -74,13 +74,23 @@ export const HomePage: React.FC<HomePageProps> = ({
     <div className="space-y-8 pb-16">
       {/* 1. Deep Collegiate Navy Blue Hero Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F294A] via-[#153566] to-[#1E3A8A] text-white shadow-sm border border-[#0F294A]/20">
-        <img
-          src={HERITAGE_IMAGES.heroCampus}
-          alt="Chattogram Collegiate School nostalgic campus"
-          referrerPolicy="no-referrer"
-          className="hidden md:block absolute inset-y-0 right-0 w-2/5 h-full object-cover opacity-18 mix-blend-luminosity pointer-events-none"
-        />
-        <div className="hidden md:block absolute inset-y-0 right-0 w-2/5 bg-gradient-to-r from-[#153566] via-[#153566]/70 to-transparent pointer-events-none" />
+        {/* Lower-section campus photo anchored to bottom with seamless top fade into card background */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%] sm:h-[55%] md:h-[62%] bg-cover bg-no-repeat"
+          style={{
+            backgroundImage: "url('/sc-cam.jpg')",
+            backgroundSize: 'cover',
+            backgroundPosition: 'center bottom',
+            maskImage:
+              'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.35) 28%, rgba(0, 0, 0, 0.9) 62%, black 100%)',
+            WebkitMaskImage:
+              'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.35) 28%, rgba(0, 0, 0, 0.9) 62%, black 100%)',
+          }}
+        >
+          {/* Subtle dark blue readability tint over the lower image */}
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0F294A]/10 via-[#0F294A]/50 to-[#0F294A]/72" />
+        </div>
 
         <div className="relative z-10 px-6 py-8 md:px-10 md:py-10">
           <div className="flex flex-col md:flex-row md:items-center gap-6 md:gap-8">
