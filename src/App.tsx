@@ -1513,6 +1513,7 @@ function MainApp() {
               members={members}
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
+              isSystemSuperAdmin={isSystemSuperAdmin}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
               onOpenProfile={() => handleNavigate('profile')}

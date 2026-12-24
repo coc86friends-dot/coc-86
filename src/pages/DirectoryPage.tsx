@@ -29,6 +29,7 @@ interface DirectoryPageProps {
   members: MemberProfile[];
   canViewPrivate: boolean;
   isSignedIn: boolean;
+  isSystemSuperAdmin?: boolean;
   onGoToLogin: () => void;
   onOpenRegister: () => void;
   onOpenProfile: () => void;
@@ -40,6 +41,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   members,
   canViewPrivate,
   isSignedIn,
+  isSystemSuperAdmin = false,
   onGoToLogin,
   onOpenRegister,
   onOpenProfile,
@@ -116,22 +118,24 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            onClick={onOpenProfile}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#FFF4ED] border border-[#FDBA8C] text-[#B84919] hover:bg-[#FFE9D9] text-sm font-semibold transition-colors cursor-pointer"
-          >
-            {t(lang, 'প্রোফাইল এডিট করুন', 'Edit Profile')}
-          </button>
-          <button
-            type="button"
-            onClick={onAddMyWork}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#116530] text-white text-sm font-semibold hover:bg-[#0B4120] transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            {t(lang, 'আমার কাজ যোগ করুন', 'Add My Work')}
-          </button>
-        </div>
+        {!isSystemSuperAdmin && (
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              onClick={onOpenProfile}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#FFF4ED] border border-[#FDBA8C] text-[#B84919] hover:bg-[#FFE9D9] text-sm font-semibold transition-colors cursor-pointer"
+            >
+              {t(lang, 'প্রোফাইল এডিট করুন', 'Edit Profile')}
+            </button>
+            <button
+              type="button"
+              onClick={onAddMyWork}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#116530] text-white text-sm font-semibold hover:bg-[#0B4120] transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              {t(lang, 'আমার কাজ যোগ করুন', 'Add My Work')}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Filters */}
