@@ -79,21 +79,138 @@ export function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+async function safeReadJson(res: Response): Promise<unknown> {
+  const raw = await res.text();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function splitIntoChunks(text: string, maxLen: number): string[] {
+  if (text.length <= maxLen) return [text];
+  const chunks: string[] = [];
+  let remaining = text;
+  while (remaining.length > maxLen) {
+    let splitIdx = remaining.lastIndexOf('\n', maxLen);
+    if (splitIdx < maxLen * 0.4) {
+      splitIdx = remaining.lastIndexOf(' ', maxLen);
+    }
+    if (splitIdx <= 0) {
+      splitIdx = maxLen;
+    }
+    chunks.push(remaining.slice(0, splitIdx));
+    remaining = remaining.slice(splitIdx).replace(/^ /, '');
+  }
+  if (remaining.length > 0) {
+    chunks.push(remaining);
+  }
+  return chunks;
+}
+
+async function translateViaGooglePublic(
+  text: string,
+  sourceLang: Language,
+  targetLang: Language
+): Promise<string> {
+  const chunks = splitIntoChunks(text, 1400);
+  const translatedParts: string[] = [];
+
+  for (const chunk of chunks) {
+    if (!chunk.trim()) {
+      translatedParts.push(chunk);
+      continue;
+    }
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+      sourceLang
+    )}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(chunk)}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`Google Translate HTTP ${res.status}`);
+    }
+    const data = await safeReadJson(res);
+    if (!Array.isArray(data) || !Array.isArray(data[0])) {
+      throw new Error('Unexpected Google Translate response');
+    }
+    const part = data[0]
+      .map((entry: unknown) => (Array.isArray(entry) && typeof entry[0] === 'string' ? entry[0] : ''))
+      .join('');
+    if (!part) {
+      throw new Error('Empty Google Translate result');
+    }
+    translatedParts.push(part);
+  }
+
+  return translatedParts.join('');
+}
+
+async function translateViaMyMemory(
+  text: string,
+  sourceLang: Language,
+  targetLang: Language
+): Promise<string> {
+  const lines = text.split('\n');
+  const translatedLines: string[] = [];
+
+  for (const line of lines) {
+    if (!line.trim()) {
+      translatedLines.push(line);
+      continue;
+    }
+    const chunks = splitIntoChunks(line, 420);
+    const translatedChunks: string[] = [];
+
+    for (const chunk of chunks) {
+      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+        chunk
+      )}&langpair=${encodeURIComponent(`${sourceLang}|${targetLang}`)}`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error(`MyMemory HTTP ${res.status}`);
+      }
+      const data = (await safeReadJson(res)) as {
+        responseStatus?: number | string;
+        responseData?: { translatedText?: string };
+      } | null;
+      const candidate = data?.responseData?.translatedText;
+      if (
+        !candidate ||
+        typeof candidate !== 'string' ||
+        Number(data?.responseStatus) >= 400 ||
+        candidate.toUpperCase().startsWith('MYMEMORY WARNING') ||
+        candidate.toUpperCase().startsWith('QUERY LENGTH LIMIT')
+      ) {
+        throw new Error('Invalid MyMemory response');
+      }
+      translatedChunks.push(candidate);
+    }
+
+    translatedLines.push(translatedChunks.join(' '));
+  }
+
+  return translatedLines.join('\n');
+}
+
 export async function requestSmartTranslation(
   text: string,
   sourceLang: Language,
   targetLang: Language
 ): Promise<string> {
-  const res = await fetch('/api/translate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, sourceLang, targetLang }),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.translatedText) {
-    throw new Error(data.error || 'Auto-translation failed.');
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  if (sourceLang === targetLang) return text;
+
+  try {
+    return await translateViaGooglePublic(text, sourceLang, targetLang);
+  } catch {
+    try {
+      return await translateViaMyMemory(text, sourceLang, targetLang);
+    } catch {
+      throw new Error('Auto-translation is temporarily unavailable. Please try again.');
+    }
   }
-  return data.translatedText;
 }
 
 export function getSafeAvatarSrc(url?: string): string | null {
