@@ -70,11 +70,40 @@
         "photoUrl": { "type": "string", "maxLength": 150000 },
         "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "role": { "type": "string", "enum": ["member", "assistant_admin", "super_admin"] },
+        "memberCode": { "type": "string", "maxLength": 24 },
         "isSample": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerUid", "fullNameEn", "fullNameBn", "nickname", "whatsapp", "email", "bloodGroup", "currentDistrict", "currentCountry", "permanentDistrict", "permanentCountry", "profession", "approvalStatus", "role", "createdAt", "updatedAt"]
+    },
+    "AdminNotification": {
+      "title": "AdminNotification",
+      "description": "Real-time Admin notification emitted when a new batchmate registers for approval.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["new_registration"] },
+        "titleBn": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "applicantNameBn": { "type": "string", "maxLength": 150 },
+        "applicantNameEn": { "type": "string", "maxLength": 150 },
+        "applicantEmail": { "type": "string", "maxLength": 200 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "titleBn", "titleEn", "applicantNameBn", "applicantNameEn", "applicantEmail", "ownerUid", "memberId", "read", "createdAt"]
+    },
+    "PublicStats": {
+      "title": "PublicStats",
+      "description": "Non-PII live aggregate count of approved COC 86 members.",
+      "type": "object",
+      "properties": {
+        "approvedMemberCount": { "type": "integer", "minimum": 0 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["approvedMemberCount", "updatedAt"]
     },
     "Notice": {
       "title": "Notice",
@@ -209,6 +238,14 @@
     "/creativeWorks/{workId}": {
       "schema": { "$ref": "#/entities/CreativeWork" },
       "description": "Alumni creative showcase across Mobile/Web Apps, Books & Publications, and Websites/YouTube Channels."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AdminNotification" },
+      "description": "Instant Admin notifications triggered on new member registrations."
+    },
+    "/stats/{statId}": {
+      "schema": { "$ref": "#/entities/PublicStats" },
+      "description": "Public non-PII live counter document (stats/public) for approved member count."
     }
   }
 }

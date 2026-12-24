@@ -28,11 +28,13 @@ interface SidebarProps {
   activePage: PageId;
   activeCreativeTab: CreativeCategory;
   isAdmin: boolean;
+  isSystemSuperAdmin?: boolean;
   isSignedIn: boolean;
   isPending?: boolean;
   isOpenMobile: boolean;
   isCollapsed: boolean;
   unreadNotices: number;
+  adminUnreadCount?: number;
   notificationsEnabled: boolean;
   onNavigate: (page: PageId, creativeTab?: CreativeCategory) => void;
   onCloseMobile: () => void;
@@ -50,11 +52,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activePage,
   activeCreativeTab,
   isAdmin,
+  isSystemSuperAdmin = false,
   isSignedIn,
   isPending = false,
   isOpenMobile,
   isCollapsed,
   unreadNotices,
+  adminUnreadCount = 0,
   notificationsEnabled,
   onNavigate,
   onCloseMobile,
@@ -237,8 +241,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </button>
 
-        {/* Personal Dashboard / Edit Profile (hidden for logged-out users) */}
-        {isSignedIn && (
+        {/* Personal Dashboard / Edit Profile (hidden for logged-out users & system super admin) */}
+        {isSignedIn && !isSystemSuperAdmin && (
           <button
             type="button"
             disabled={isPending}
@@ -266,7 +270,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title={t(lang, 'অ্যাডমিন প্যানেল', 'Admin Panel')}
             >
               <Settings className="w-5 h-5 shrink-0" />
-              {!isCollapsed && <span className="truncate">{t(lang, 'অ্যাডমিন প্যানেল', 'Admin Panel')}</span>}
+              {!isCollapsed && (
+                <>
+                  <span className="flex-1 truncate">{t(lang, 'অ্যাডমিন প্যানেল', 'Admin Panel')}</span>
+                  {adminUnreadCount > 0 && (
+                    <span className="text-xs font-bold tabular-nums px-2 py-0.5 rounded-full bg-[#D95D24] text-white shrink-0">
+                      {adminUnreadCount}
+                    </span>
+                  )}
+                </>
+              )}
             </button>
           </div>
         )}

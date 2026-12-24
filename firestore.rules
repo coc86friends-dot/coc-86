@@ -35,7 +35,7 @@ service cloud.firestore {
 
     function isSuperAdmin() {
       return isBootstrapSuperAdmin() || (
-        isVerified() &&
+        isSignedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
       );
@@ -43,14 +43,14 @@ service cloud.firestore {
 
     function isAdmin() {
       return isBootstrapSuperAdmin() || (
-        isVerified() &&
+        isSignedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
     function isApprovedMember() {
       return isAdmin() || (
-        isVerified() &&
+        isSignedIn() &&
         exists(/databases/$(database)/documents/approvedMembers/$(request.auth.uid))
       );
     }
@@ -121,7 +121,7 @@ service cloud.firestore {
           'bloodGroup', 'currentDistrict', 'currentCountry',
           'permanentDistrict', 'permanentCountry', 'profession',
           'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
-          'approvalStatus', 'role', 'isSample', 'createdAt', 'updatedAt'
+          'approvalStatus', 'role', 'memberCode', 'isSample', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerUid) &&
         isStr(data.fullNameEn, 2, 150) &&
@@ -140,11 +140,33 @@ service cloud.firestore {
         isOptStr(data, 'sonName', 150) &&
         isOptStr(data, 'daughterName', 150) &&
         isOptStr(data, 'photoUrl', 150000) &&
+        isOptStr(data, 'memberCode', 24) &&
         data.approvalStatus in ['pending', 'approved', 'rejected'] &&
         data.role in ['member', 'assistant_admin', 'super_admin'] &&
         (!('isSample' in data) || data.isSample is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'type', 'titleBn', 'titleEn', 'applicantNameBn', 'applicantNameEn',
+          'applicantEmail', 'ownerUid', 'memberId', 'read', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'type', 'titleBn', 'titleEn', 'applicantNameBn', 'applicantNameEn',
+          'applicantEmail', 'ownerUid', 'memberId', 'read', 'createdAt'
+        ]) &&
+        data.type == 'new_registration' &&
+        isStr(data.titleBn, 1, 200) &&
+        isStr(data.titleEn, 1, 200) &&
+        isStr(data.applicantNameBn, 1, 150) &&
+        isStr(data.applicantNameEn, 1, 150) &&
+        isStr(data.applicantEmail, 3, 200) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.memberId) &&
+        data.read is bool &&
+        data.createdAt is timestamp;
     }
 
     function isValidNotice(data) {
@@ -256,7 +278,7 @@ service cloud.firestore {
       allow get: if isValidId(memberId) && (isAdmin() || isApprovedMember() || (isSignedIn() && existing().ownerUid == request.auth.uid));
       allow list: if isApprovedMember() || isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
 
-      allow create: if isValidId(memberId) && isVerified() && isValidMember(incoming()) && (
+      allow create: if isValidId(memberId) && isSignedIn() && isValidMember(incoming()) && (
         (
           incoming().ownerUid == request.auth.uid &&
           incoming().approvalStatus == 'pending' &&
@@ -270,7 +292,7 @@ service cloud.firestore {
         )
       );
 
-      allow update: if isValidId(memberId) && isVerified() && isValidMember(incoming()) &&
+      allow update: if isValidId(memberId) && isSignedIn() && isValidMember(incoming()) &&
         incoming().ownerUid == existing().ownerUid &&
         incoming().createdAt == existing().createdAt && (
         (
@@ -284,7 +306,7 @@ service cloud.firestore {
             'bloodGroup', 'currentDistrict', 'currentCountry',
             'permanentDistrict', 'permanentCountry', 'profession',
             'designation', 'spouseName', 'sonName', 'daughterName', 'photoUrl',
-            'approvalStatus', 'updatedAt'
+            'approvalStatus', 'memberCode', 'updatedAt'
           ])
         ) ||
         (
@@ -302,6 +324,26 @@ service cloud.firestore {
       );
 
       allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    // Admin Notifications (Any signed-in applicant can create pending registration alert; Admin reads/manages)
+    match /notifications/{notifId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(notifId) && isSignedIn() && isValidNotification(incoming()) && incoming().ownerUid == request.auth.uid && incoming().read == false && incoming().createdAt == request.time;
+      allow update: if isValidId(notifId) && isAdmin() && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(notifId) && isAdmin();
+    }
+
+    // Public non-PII live stats counter (exact approved member count without exposing member PII)
+    match /stats/{statId} {
+      allow get: if statId == 'public';
+      allow create, update: if statId == 'public' && isAdmin() &&
+        incoming().keys().hasAll(['approvedMemberCount', 'updatedAt']) &&
+        incoming().keys().hasOnly(['approvedMemberCount', 'updatedAt']) &&
+        incoming().approvedMemberCount is int &&
+        incoming().approvedMemberCount >= 0 &&
+        incoming().approvedMemberCount <= 100000 &&
+        incoming().updatedAt == request.time;
     }
 
     // Notices (Public read, Admin write)

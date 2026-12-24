@@ -25,6 +25,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -41,6 +42,7 @@ import {
   testFirestoreConnection,
 } from './firebase';
 import {
+  AdminNotification,
   CreativeCategory,
   CreativeWork,
   DepartedFriend,
@@ -55,7 +57,6 @@ import {
 import {
   INITIAL_CREATIVE_WORKS,
   INITIAL_DEPARTED,
-  INITIAL_MEMBERS,
   INITIAL_NOTICES,
   INITIAL_PHOTO_ALBUMS,
   INITIAL_SITE_CONFIG,
@@ -110,6 +111,46 @@ function writeLocal(patch: Record<string, unknown>) {
   }
 }
 
+function isSystemSuperAdminEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+}
+
+function toIsoTimestamp(val: unknown): string | undefined {
+  if (!val) return undefined;
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object') {
+    const maybeTs = val as { toDate?: () => Date; seconds?: number };
+    if (typeof maybeTs.toDate === 'function') {
+      try {
+        return maybeTs.toDate().toISOString();
+      } catch {
+        return undefined;
+      }
+    }
+    if (typeof maybeTs.seconds === 'number') {
+      return new Date(maybeTs.seconds * 1000).toISOString();
+    }
+  }
+  return undefined;
+}
+
+function filterRealMembers(list: MemberProfile[]): MemberProfile[] {
+  return list.filter((m) => !m.isSample && !isSystemSuperAdminEmail(m.email));
+}
+
+function computeNextMemberCode(list: MemberProfile[]): string {
+  let maxNum = 0;
+  for (const m of filterRealMembers(list)) {
+    if (m.approvalStatus !== 'approved' || !m.memberCode) continue;
+    const match = m.memberCode.match(/^COC\s*(\d+)$/i);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `COC ${String(maxNum + 1).padStart(3, '0')}`;
+}
+
 function MainApp() {
   const [lang, setLang] = useState<Language>(() => readLocal('lang', 'bn'));
   const [activePage, setActivePage] = useState<PageId>('home');
@@ -125,16 +166,17 @@ function MainApp() {
   const [realIsAdmin, setRealIsAdmin] = useState(false);
   const [realIsApproved, setRealIsApproved] = useState(false);
 
-  // Portal data (initialized from local cache or rich COC 86 seed data)
+  // Portal data (members strictly come from cloud Firestore — zero localStorage fallback)
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(() =>
     readLocal('siteConfig', INITIAL_SITE_CONFIG)
   );
   const [notices, setNotices] = useState<NoticeItem[]>(() =>
     readLocal('notices', INITIAL_NOTICES)
   );
-  const [members, setMembers] = useState<MemberProfile[]>(() =>
-    readLocal('members', INITIAL_MEMBERS)
-  );
+  const [members, setMembers] = useState<MemberProfile[]>([]);
+  const [membersLoaded, setMembersLoaded] = useState(false);
+  const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>([]);
+  const [publicApprovedCount, setPublicApprovedCount] = useState<number>(0);
   const [departedFriends, setDepartedFriends] = useState<DepartedFriend[]>(() =>
     readLocal('departedFriends', INITIAL_DEPARTED)
   );
@@ -180,14 +222,41 @@ function MainApp() {
     document.documentElement.lang = lang === 'bn' ? 'bn' : 'en';
   }, [lang]);
 
-  // Startup Firestore connectivity check
+  // Startup Firestore connectivity check & purge any legacy localStorage members cache
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if ('members' in parsed) {
+          delete parsed.members;
+          localStorage.setItem(LS_KEY, JSON.stringify(parsed));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
     testFirestoreConnection();
   }, []);
 
-  // Auth listener & real RBAC verification
+  // Auth listener & real-time RBAC verification (so approval & COC 001 super_admin unlock live)
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+    let unsubAdmin: (() => void) | null = null;
+    let unsubApproved: (() => void) | null = null;
+
+    const cleanupRoleSubs = () => {
+      if (unsubAdmin) {
+        unsubAdmin();
+        unsubAdmin = null;
+      }
+      if (unsubApproved) {
+        unsubApproved();
+        unsubApproved = null;
+      }
+    };
+
+    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
+      cleanupRoleSubs();
       setUser(currentUser);
       if (!currentUser) {
         setRealIsSuperAdmin(false);
@@ -198,41 +267,67 @@ function MainApp() {
       }
 
       const isBootstrapAdmin =
-        currentUser.emailVerified && currentUser.email === SUPER_ADMIN_EMAIL;
-      let isAdminFlag = isBootstrapAdmin;
-      let isSuperFlag = isBootstrapAdmin;
-      let isApprovedFlag = isBootstrapAdmin;
+        currentUser.emailVerified && isSystemSuperAdminEmail(currentUser.email);
+      let adminDocExists = false;
+      let adminDocSuper = false;
+      let approvedDocExists = false;
+      let adminResolved = false;
+      let approvedResolved = false;
 
-      try {
-        const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid));
-        if (adminSnap.exists()) {
-          isAdminFlag = true;
-          isApprovedFlag = true;
-          if (adminSnap.data()?.role === 'super_admin') {
-            isSuperFlag = true;
-          }
+      const applyFlags = () => {
+        const isSuperFlag = isBootstrapAdmin || adminDocSuper;
+        const isAdminFlag = isBootstrapAdmin || adminDocExists;
+        const isApprovedFlag = isAdminFlag || approvedDocExists;
+        setRealIsSuperAdmin(isSuperFlag);
+        setRealIsAdmin(isAdminFlag);
+        setRealIsApproved(isApprovedFlag);
+        if (adminResolved && approvedResolved) {
+          setAuthReady(true);
         }
-      } catch {
-        // non-admin or offline
+      };
+
+      // Immediately apply bootstrap status while waiting for role docs
+      if (isBootstrapAdmin) {
+        setRealIsSuperAdmin(true);
+        setRealIsAdmin(true);
+        setRealIsApproved(true);
       }
 
-      if (!isApprovedFlag) {
-        try {
-          const appSnap = await getDoc(doc(db, 'approvedMembers', currentUser.uid));
-          if (appSnap.exists()) {
-            isApprovedFlag = true;
-          }
-        } catch {
-          // pending member
+      unsubAdmin = onSnapshot(
+        doc(db, 'admins', currentUser.uid),
+        (snap) => {
+          adminDocExists = snap.exists();
+          adminDocSuper = snap.exists() && snap.data()?.role === 'super_admin';
+          adminResolved = true;
+          applyFlags();
+        },
+        () => {
+          adminDocExists = false;
+          adminDocSuper = false;
+          adminResolved = true;
+          applyFlags();
         }
-      }
+      );
 
-      setRealIsSuperAdmin(isSuperFlag);
-      setRealIsAdmin(isAdminFlag);
-      setRealIsApproved(isApprovedFlag);
-      setAuthReady(true);
+      unsubApproved = onSnapshot(
+        doc(db, 'approvedMembers', currentUser.uid),
+        (snap) => {
+          approvedDocExists = snap.exists();
+          approvedResolved = true;
+          applyFlags();
+        },
+        () => {
+          approvedDocExists = false;
+          approvedResolved = true;
+          applyFlags();
+        }
+      );
     });
-    return unsubscribe;
+
+    return () => {
+      cleanupRoleSubs();
+      unsubscribeAuth();
+    };
   }, []);
 
   // Load public collections from Firestore when available
@@ -266,61 +361,181 @@ function MainApp() {
     };
   }, []);
 
-  // Load private collections strictly when authenticated & authorized
+  // Real-time public non-PII approved member count for Hero Banner (works logged-out & pending)
   useEffect(() => {
-    if (!authReady || !user) return;
-    let active = true;
-    async function loadPrivate() {
-      if (realIsApproved || realIsAdmin) {
-        try {
-          const memSnap = await getDocs(query(collection(db, 'members'), limit(100)));
-          if (active && !memSnap.empty) {
-            setMembers(memSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MemberProfile, 'id'>) })));
+    const unsub = onSnapshot(
+      doc(db, 'stats', 'public'),
+      (snap) => {
+        if (snap.exists()) {
+          const count = snap.data()?.approvedMemberCount;
+          if (typeof count === 'number' && Number.isFinite(count) && count >= 0) {
+            setPublicApprovedCount(count);
           }
+        }
+      },
+      () => {
+        // ignore if stats doc doesn't exist yet
+      }
+    );
+    return unsub;
+  }, []);
+
+  // Real-time members & admin notifications from Firestore (zero localStorage fallback)
+  useEffect(() => {
+    if (!authReady || !user) {
+      setMembers([]);
+      setMembersLoaded(false);
+      setAdminNotifications([]);
+      return;
+    }
+
+    let active = true;
+    const unsubs: Array<() => void> = [];
+
+    if (realIsApproved || realIsAdmin) {
+      const unsubMembers = onSnapshot(
+        collection(db, 'members'),
+        (snap) => {
+          const mapped = snap.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...(raw as Omit<MemberProfile, 'id'>),
+              id: d.id,
+              createdAt: toIsoTimestamp(raw.createdAt),
+              updatedAt: toIsoTimestamp(raw.updatedAt),
+            };
+          });
+          const realOnly = filterRealMembers(mapped);
+          realOnly.sort((a, b) => {
+            const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return ta - tb;
+          });
+          setMembers(realOnly);
+          setMembersLoaded(true);
+        },
+        (err) => {
+          console.error('Members snapshot error:', err);
+          setMembersLoaded(true);
+        }
+      );
+      unsubs.push(unsubMembers);
+
+      // Load private photo & video galleries
+      (async () => {
+        try {
           const albSnap = await getDocs(query(collection(db, 'photoAlbums'), limit(50)));
           if (active && !albSnap.empty) {
-            setPhotoAlbums(albSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PhotoAlbum, 'id'>) })));
+            setPhotoAlbums(
+              albSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PhotoAlbum, 'id'>) }))
+            );
           }
           const vidSnap = await getDocs(query(collection(db, 'videoItems'), limit(50)));
           if (active && !vidSnap.empty) {
-            setVideoItems(vidSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VideoItem, 'id'>) })));
+            setVideoItems(
+              vidSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VideoItem, 'id'>) }))
+            );
           }
         } catch {
-          // Graceful fallback to sample data when not yet seeded
+          // Graceful fallback to sample gallery data when not yet seeded
         }
-      } else if (user) {
-        try {
-          const ownSnap = await getDocs(
-            query(collection(db, 'members'), where('ownerUid', '==', user.uid), limit(5))
-          );
-          if (active && !ownSnap.empty) {
-            const ownDocs = ownSnap.docs.map((d) => ({
+      })();
+    } else {
+      const unsubOwn = onSnapshot(
+        query(collection(db, 'members'), where('ownerUid', '==', user.uid), limit(5)),
+        (snap) => {
+          const ownDocs = snap.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...(raw as Omit<MemberProfile, 'id'>),
               id: d.id,
-              ...(d.data() as Omit<MemberProfile, 'id'>),
-            }));
-            setMembers((prev) => {
-              const filtered = prev.filter((p) => p.ownerUid !== user.uid);
-              return [...ownDocs, ...filtered];
-            });
-          }
-        } catch {
-          // ignore
+              createdAt: toIsoTimestamp(raw.createdAt),
+              updatedAt: toIsoTimestamp(raw.updatedAt),
+            };
+          });
+          setMembers(filterRealMembers(ownDocs));
+          setMembersLoaded(true);
+        },
+        () => {
+          setMembersLoaded(true);
         }
-      }
+      );
+      unsubs.push(unsubOwn);
     }
-    loadPrivate();
+
+    if (realIsAdmin) {
+      const unsubNotifs = onSnapshot(
+        collection(db, 'notifications'),
+        (snap) => {
+          const list: AdminNotification[] = snap.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...(raw as Omit<AdminNotification, 'id' | 'createdAt'>),
+              id: d.id,
+              createdAt: toIsoTimestamp(raw.createdAt),
+            };
+          });
+          list.sort((a, b) => {
+            const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return tb - ta;
+          });
+          setAdminNotifications(list);
+        },
+        (err) => {
+          console.error('Notifications snapshot error:', err);
+        }
+      );
+      unsubs.push(unsubNotifs);
+    } else {
+      setAdminNotifications([]);
+    }
+
     return () => {
       active = false;
+      unsubs.forEach((fn) => fn());
     };
   }, [authReady, user, realIsApproved, realIsAdmin]);
 
+  // Helper to persist exact live approved member count in public non-PII stats/public
+  const syncPublicMemberCount = useCallback(
+    async (count: number) => {
+      if (!user || !realIsAdmin) return;
+      try {
+        await setDoc(doc(db, 'stats', 'public'), {
+          approvedMemberCount: Math.max(0, Math.floor(count)),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // ignore transient sync failure
+      }
+    },
+    [user, realIsAdmin]
+  );
+
+  // Keep stats/public automatically aligned whenever an Admin has loaded live members
+  useEffect(() => {
+    if (!realIsAdmin || !membersLoaded) return;
+    const realApprovedCount = members.filter((m) => m.approvalStatus === 'approved').length;
+    if (realApprovedCount !== publicApprovedCount) {
+      syncPublicMemberCount(realApprovedCount);
+    }
+  }, [realIsAdmin, membersLoaded, members, publicApprovedCount, syncPublicMemberCount]);
+
   // Strict access control — unlocked only for approved members & admins
+  const isSystemSuperAdmin = isSystemSuperAdminEmail(user?.email);
   const effectiveCanViewPrivate = realIsAdmin || realIsApproved;
   const isPendingApproval = !!user && !effectiveCanViewPrivate;
   const isSidebarLocked = !user || isPendingApproval;
   const isPendingAllowedPage = (page: PageId) =>
     page === 'home' || page === 'history' || page === 'logo';
   const effectiveIsAdmin = realIsAdmin;
+  const adminUnreadCount = realIsAdmin
+    ? adminNotifications.filter((n) => !n.read).length
+    : 0;
+  const liveApprovedMemberCount = effectiveCanViewPrivate
+    ? members.filter((m) => m.approvalStatus === 'approved').length
+    : publicApprovedCount;
 
   const mapAuthError = (err: unknown): string => {
     const code = (err as { code?: string })?.code || '';
@@ -441,6 +656,28 @@ function MainApp() {
     }
   };
 
+  const createRegistrationNotification = async (params: {
+    ownerUid: string;
+    memberId: string;
+    fullNameBn: string;
+    fullNameEn: string;
+    email: string;
+  }) => {
+    const notifId = `reg-${params.ownerUid}-${Date.now()}`;
+    await setDoc(doc(db, 'notifications', notifId), {
+      type: 'new_registration',
+      titleBn: 'নতুন নিবন্ধন অনুমোদনের অপেক্ষায়',
+      titleEn: 'New Registration Pending Approval',
+      applicantNameBn: params.fullNameBn,
+      applicantNameEn: params.fullNameEn,
+      applicantEmail: params.email,
+      ownerUid: params.ownerUid,
+      memberId: params.memberId,
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  };
+
   const handleEmailRegister = async (payload: EmailRegisterPayload) => {
     let createdUser: User;
     try {
@@ -451,29 +688,6 @@ function MainApp() {
     }
 
     const id = `mem-${createdUser.uid}`;
-    const newProfile: MemberProfile = {
-      id,
-      ownerUid: createdUser.uid,
-      fullNameEn: payload.fullNameEn,
-      fullNameBn: payload.fullNameBn,
-      nickname: payload.nickname,
-      whatsapp: payload.whatsapp,
-      email: payload.email,
-      bloodGroup: payload.bloodGroup,
-      currentDistrict: payload.currentDistrict,
-      currentCountry: payload.currentCountry,
-      permanentDistrict: payload.permanentDistrict,
-      permanentCountry: payload.permanentCountry,
-      profession: payload.profession,
-      designation: '',
-      spouseName: '',
-      sonName: '',
-      daughterName: '',
-      photoUrl: '',
-      approvalStatus: 'pending',
-      role: 'member',
-    };
-
     try {
       await setDoc(doc(db, 'members', id), {
         ownerUid: createdUser.uid,
@@ -499,14 +713,29 @@ function MainApp() {
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `members/${id}`);
+      const msg = (err as { message?: string })?.message || 'Firestore write failed';
+      showToast(
+        t(
+          lang,
+          `নিবন্ধন সার্ভারে সংরক্ষণ করা যায়নি: ${msg}`,
+          `Could not save registration to cloud: ${msg}`
+        )
+      );
+      throw new Error(msg);
     }
 
-    setMembers((prev) => {
-      const next = [newProfile, ...prev.filter((m) => m.id !== id)];
-      writeLocal({ members: next });
-      return next;
-    });
+    try {
+      await createRegistrationNotification({
+        ownerUid: createdUser.uid,
+        memberId: id,
+        fullNameBn: payload.fullNameBn,
+        fullNameEn: payload.fullNameEn,
+        email: payload.email,
+      });
+    } catch (notifErr) {
+      console.error('Could not create admin registration notification:', notifErr);
+    }
+
     showToast(t(lang, 'নিবন্ধন সফলভাবে জমা দেওয়া হয়েছে।', 'Registration submitted for approval.'));
   };
 
@@ -520,24 +749,32 @@ function MainApp() {
     showToast(
       t(
         lang,
-        'অনুমোদনের জন্য অপেক্ষা করুন বা প্রথমে লগইন করুন। অনুমোদন হলে ফুল এক্সেস পাবেন।',
-        'Please wait for Admin approval or log in first. You will get full access once approved.'
+        'অনুমোদনের জন্য অপেক্ষা করুন। অনুমোদন হলে ফুল এক্সেস পাবেন।',
+        'Please wait for Admin approval. You will get full access once approved.'
       )
     );
   };
 
-  // Keep logged-out and Pending (unapproved) users strictly on allowed pages and lock drawer
+  // Keep logged-out and Pending (unapproved) users strictly on allowed pages and lock drawer;
+  // also permanently block the personal profile page for system super admin.
   useEffect(() => {
     if (isSidebarLocked) {
       if (sidebarOpenMobile) setSidebarOpenMobile(false);
       if (!isPendingAllowedPage(activePage)) setActivePage('home');
+      return;
     }
-  }, [isSidebarLocked, activePage, sidebarOpenMobile]);
+    if (isSystemSuperAdmin && activePage === 'profile') {
+      setActivePage('home');
+    }
+  }, [isSidebarLocked, isSystemSuperAdmin, activePage, sidebarOpenMobile]);
 
   // Navigation handler
   const handleNavigate = (page: PageId, creativeTab?: CreativeCategory) => {
     if (isSidebarLocked && !isPendingAllowedPage(page)) {
       showPendingAlert();
+      return;
+    }
+    if (isSystemSuperAdmin && page === 'profile') {
       return;
     }
     setActivePage(page);
@@ -574,193 +811,261 @@ function MainApp() {
     showToast(t(lang, 'তথ্য সংরক্ষিত হয়েছে।', 'Saved successfully.'));
   };
 
-  // Member Registration submit
+  // Member Registration submit (strictly cloud Firestore, zero localStorage fallback)
   const handleSubmitProfile = async (
     data: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
   ) => {
-    const id = user ? `mem-${user.uid}` : `mem-${Date.now()}`;
-    const ownerUid = user ? user.uid : `preview-${Date.now()}`;
-    const newProfile: MemberProfile = {
-      id,
-      ownerUid,
-      ...data,
-      approvalStatus: 'pending',
-      role: 'member',
-    };
-
-    if (user) {
-      try {
-        const ref = doc(db, 'members', id);
-        await setDoc(ref, {
-          ownerUid: user.uid,
-          fullNameEn: data.fullNameEn,
-          fullNameBn: data.fullNameBn,
-          nickname: data.nickname,
-          whatsapp: data.whatsapp,
-          email: data.email,
-          bloodGroup: data.bloodGroup,
-          currentDistrict: data.currentDistrict,
-          currentCountry: data.currentCountry,
-          permanentDistrict: data.permanentDistrict,
-          permanentCountry: data.permanentCountry,
-          profession: data.profession,
-          designation: data.designation || '',
-          spouseName: data.spouseName || '',
-          sonName: data.sonName || '',
-          daughterName: data.daughterName || '',
-          photoUrl: data.photoUrl || '',
-          approvalStatus: 'pending',
-          role: 'member',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `members/${id}`);
-      }
+    if (!user) {
+      const errMsg = t(
+        lang,
+        'নিবন্ধন জমা দিতে অনুগ্রহ করে প্রথমে লগইন করুন।',
+        'Please sign in first before submitting your registration.'
+      );
+      showToast(errMsg);
+      throw new Error(errMsg);
     }
 
-    setMembers((prev) => {
-      const next = [newProfile, ...prev.filter((m) => m.id !== id)];
-      writeLocal({ members: next });
-      return next;
-    });
+    const id = `mem-${user.uid}`;
+    try {
+      await setDoc(doc(db, 'members', id), {
+        ownerUid: user.uid,
+        fullNameEn: data.fullNameEn,
+        fullNameBn: data.fullNameBn,
+        nickname: data.nickname,
+        whatsapp: data.whatsapp,
+        email: data.email,
+        bloodGroup: data.bloodGroup,
+        currentDistrict: data.currentDistrict,
+        currentCountry: data.currentCountry,
+        permanentDistrict: data.permanentDistrict,
+        permanentCountry: data.permanentCountry,
+        profession: data.profession,
+        designation: data.designation || '',
+        spouseName: data.spouseName || '',
+        sonName: data.sonName || '',
+        daughterName: data.daughterName || '',
+        photoUrl: data.photoUrl || '',
+        approvalStatus: 'pending',
+        role: 'member',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Firestore write failed';
+      showToast(
+        t(
+          lang,
+          `নিবন্ধন সার্ভারে সংরক্ষণ করা যায়নি: ${msg}`,
+          `Could not save registration to cloud: ${msg}`
+        )
+      );
+      throw new Error(msg);
+    }
+
+    try {
+      await createRegistrationNotification({
+        ownerUid: user.uid,
+        memberId: id,
+        fullNameBn: data.fullNameBn,
+        fullNameEn: data.fullNameEn,
+        email: data.email,
+      });
+    } catch (notifErr) {
+      console.error('Could not create admin registration notification:', notifErr);
+    }
   };
 
-  // Member Profile Edit submit (owner or preview)
+  // Member Profile Edit submit (owner or admin, strictly cloud Firestore)
   const handleUpdateProfile = async (
     id: string,
     patch: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role' | 'isSample'>
   ) => {
     const target = members.find((m) => m.id === id);
-    if (user && target && !target.isSample && (target.ownerUid === user.uid || realIsAdmin)) {
-      try {
-        await updateDoc(doc(db, 'members', id), {
-          fullNameEn: patch.fullNameEn,
-          fullNameBn: patch.fullNameBn,
-          nickname: patch.nickname,
-          whatsapp: patch.whatsapp,
-          email: patch.email,
-          bloodGroup: patch.bloodGroup,
-          currentDistrict: patch.currentDistrict,
-          currentCountry: patch.currentCountry,
-          permanentDistrict: patch.permanentDistrict,
-          permanentCountry: patch.permanentCountry,
-          profession: patch.profession,
-          designation: patch.designation || '',
-          spouseName: patch.spouseName || '',
-          sonName: patch.sonName || '',
-          daughterName: patch.daughterName || '',
-          photoUrl: patch.photoUrl || '',
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
-      }
+    if (!user || !target || (target.ownerUid !== user.uid && !realIsAdmin)) {
+      return;
     }
-
-    setMembers((prev) => {
-      const next = prev.map((m) => (m.id === id ? { ...m, ...patch } : m));
-      writeLocal({ members: next });
-      return next;
-    });
-    showToast(t(lang, 'প্রোফাইল সফলভাবে আপডেট হয়েছে।', 'Profile updated successfully.'));
+    try {
+      await updateDoc(doc(db, 'members', id), {
+        fullNameEn: patch.fullNameEn,
+        fullNameBn: patch.fullNameBn,
+        nickname: patch.nickname,
+        whatsapp: patch.whatsapp,
+        email: patch.email,
+        bloodGroup: patch.bloodGroup,
+        currentDistrict: patch.currentDistrict,
+        currentCountry: patch.currentCountry,
+        permanentDistrict: patch.permanentDistrict,
+        permanentCountry: patch.permanentCountry,
+        profession: patch.profession,
+        designation: patch.designation || '',
+        spouseName: patch.spouseName || '',
+        sonName: patch.sonName || '',
+        daughterName: patch.daughterName || '',
+        photoUrl: patch.photoUrl || '',
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t(lang, 'প্রোফাইল সফলভাবে আপডেট হয়েছে।', 'Profile updated successfully.'));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
+    }
   };
 
-  // Admin member actions
+  // Admin member actions (real-time synced with Firestore, COC 001 sequential numbering)
   const handleApproveMember = async (id: string) => {
     const target = members.find((m) => m.id === id);
-    if (user && realIsAdmin && target) {
-      try {
-        await updateDoc(doc(db, 'members', id), {
-          approvalStatus: 'approved',
-          updatedAt: serverTimestamp(),
+    if (!user || !realIsAdmin || !target) return;
+
+    const assignedCode = target.memberCode || computeNextMemberCode(members);
+    const isFirstRealMember = assignedCode === 'COC 001';
+    const shouldPromoteSuperAdmin = isFirstRealMember && realIsSuperAdmin;
+    const nextRole: MemberProfile['role'] = shouldPromoteSuperAdmin ? 'super_admin' : target.role;
+
+    try {
+      await updateDoc(doc(db, 'members', id), {
+        approvalStatus: 'approved',
+        memberCode: assignedCode,
+        role: nextRole,
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'approvedMembers', target.ownerUid), {
+        approvedAt: serverTimestamp(),
+        approvedBy: user.uid,
+        fullNameEn: target.fullNameEn,
+      });
+
+      if (shouldPromoteSuperAdmin && target.ownerUid !== user.uid) {
+        await setDoc(doc(db, 'admins', target.ownerUid), {
+          role: 'super_admin',
+          email: target.email,
+          fullNameEn: target.fullNameEn,
+          grantedBy: user.uid,
+          grantedAt: serverTimestamp(),
         });
-        if (!target.isSample) {
-          await setDoc(doc(db, 'approvedMembers', target.ownerUid), {
-            approvedAt: serverTimestamp(),
-            approvedBy: user.uid,
-            fullNameEn: target.fullNameEn,
-          });
-        }
-      } catch {
-        // Fallback to local state if sample doc wasn't seeded in cloud yet
       }
+
+      const matchingNotifs = adminNotifications.filter((n) => n.memberId === id && !n.read);
+      await Promise.all(
+        matchingNotifs.map((n) => updateDoc(doc(db, 'notifications', n.id), { read: true }))
+      );
+
+      const nextApprovedCount = members.filter((m) =>
+        m.id === id ? true : m.approvalStatus === 'approved'
+      ).length;
+      await syncPublicMemberCount(nextApprovedCount);
+
+      showToast(
+        shouldPromoteSuperAdmin
+          ? t(
+              lang,
+              `সদস্য অনুমোদিত (${assignedCode}) এবং সুপার অ্যাডমিন হিসেবে নিয়োগ দেওয়া হয়েছে।`,
+              `Member approved (${assignedCode}) and promoted to Super Admin.`
+            )
+          : t(
+              lang,
+              `সদস্য অনুমোদিত হয়েছে (${assignedCode})।`,
+              `Member approved (${assignedCode}).`
+            )
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
     }
-    setMembers((prev) => {
-      const next = prev.map((m) => (m.id === id ? { ...m, approvalStatus: 'approved' as const } : m));
-      writeLocal({ members: next });
-      return next;
-    });
-    showToast(t(lang, 'সদস্য অনুমোদিত হয়েছে।', 'Member approved.'));
   };
 
   const handleRejectMember = async (id: string) => {
-    if (user && realIsAdmin) {
+    const target = members.find((m) => m.id === id);
+    if (!user || !realIsAdmin || !target) return;
+    try {
+      await updateDoc(doc(db, 'members', id), {
+        approvalStatus: 'rejected',
+        updatedAt: serverTimestamp(),
+      });
       try {
-        await updateDoc(doc(db, 'members', id), {
-          approvalStatus: 'rejected',
-          updatedAt: serverTimestamp(),
-        });
+        await deleteDoc(doc(db, 'approvedMembers', target.ownerUid));
       } catch {
-        // local fallback for sample
+        // ignore if doc wasn't created yet
       }
+      const nextApprovedCount = members.filter(
+        (m) => m.id !== id && m.approvalStatus === 'approved'
+      ).length;
+      await syncPublicMemberCount(nextApprovedCount);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
     }
-    setMembers((prev) => {
-      const next = prev.map((m) => (m.id === id ? { ...m, approvalStatus: 'rejected' as const } : m));
-      writeLocal({ members: next });
-      return next;
-    });
   };
 
   const handleToggleAssistantAdmin = async (member: MemberProfile) => {
+    if (!user || !realIsSuperAdmin || member.isSample) return;
     const nextRole: MemberProfile['role'] =
       member.role === 'assistant_admin' ? 'member' : 'assistant_admin';
-    if (user && realIsSuperAdmin && !member.isSample) {
-      try {
-        await updateDoc(doc(db, 'members', member.id), {
-          role: nextRole,
-          updatedAt: serverTimestamp(),
+    try {
+      await updateDoc(doc(db, 'members', member.id), {
+        role: nextRole,
+        updatedAt: serverTimestamp(),
+      });
+      if (nextRole === 'assistant_admin') {
+        await setDoc(doc(db, 'admins', member.ownerUid), {
+          role: 'assistant_admin',
+          email: member.email,
+          fullNameEn: member.fullNameEn,
+          grantedBy: user.uid,
+          grantedAt: serverTimestamp(),
         });
-        if (nextRole === 'assistant_admin') {
-          await setDoc(doc(db, 'admins', member.ownerUid), {
-            role: 'assistant_admin',
-            email: member.email,
-            fullNameEn: member.fullNameEn,
-            grantedBy: user.uid,
-            grantedAt: serverTimestamp(),
-          });
-        } else {
-          await deleteDoc(doc(db, 'admins', member.ownerUid));
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `admins/${member.ownerUid}`);
+      } else {
+        await deleteDoc(doc(db, 'admins', member.ownerUid));
       }
+      showToast(
+        nextRole === 'assistant_admin'
+          ? t(lang, 'সহকারী অ্যাডমিন হিসেবে নিয়োগ দেওয়া হয়েছে।', 'Promoted to Assistant Admin.')
+          : t(lang, 'সহকারী অ্যাডমিন পদ প্রত্যাহার করা হয়েছে।', 'Assistant Admin role revoked.')
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `admins/${member.ownerUid}`);
     }
-    setMembers((prev) => {
-      const next = prev.map((m) => (m.id === member.id ? { ...m, role: nextRole } : m));
-      writeLocal({ members: next });
-      return next;
-    });
-    showToast(
-      nextRole === 'assistant_admin'
-        ? t(lang, 'সহকারী অ্যাডমিন হিসেবে নিয়োগ দেওয়া হয়েছে।', 'Promoted to Assistant Admin.')
-        : t(lang, 'সহকারী অ্যাডমিন পদ প্রত্যাহার করা হয়েছে।', 'Assistant Admin role revoked.')
-    );
   };
 
   const handleDeleteMember = async (id: string) => {
-    if (user && realIsAdmin) {
-      try {
-        await deleteDoc(doc(db, 'members', id));
-      } catch {
-        // ignore sample doc not in cloud
+    const target = members.find((m) => m.id === id);
+    if (!user || !realIsAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'members', id));
+      if (target) {
+        try {
+          await deleteDoc(doc(db, 'approvedMembers', target.ownerUid));
+        } catch {
+          // ignore if missing
+        }
       }
+      const nextApprovedCount = members.filter(
+        (m) => m.id !== id && m.approvalStatus === 'approved'
+      ).length;
+      await syncPublicMemberCount(nextApprovedCount);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `members/${id}`);
     }
-    setMembers((prev) => {
-      const next = prev.filter((m) => m.id !== id);
-      writeLocal({ members: next });
-      return next;
-    });
+  };
+
+  // Admin Notification actions
+  const handleMarkAllNotificationsRead = async () => {
+    if (!user || !realIsAdmin) return;
+    const unread = adminNotifications.filter((n) => !n.read);
+    if (unread.length === 0) return;
+    try {
+      await Promise.all(
+        unread.map((n) => updateDoc(doc(db, 'notifications', n.id), { read: true }))
+      );
+      showToast(t(lang, 'সব নোটিফিকেশন পঠিত হিসেবে চিহ্নিত হয়েছে।', 'All notifications marked as read.'));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'notifications');
+    }
+  };
+
+  const handleDeleteNotification = async (id: string) => {
+    if (!user || !realIsAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'notifications', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `notifications/${id}`);
+    }
   };
 
   // Notices CRUD
@@ -1048,15 +1353,11 @@ function MainApp() {
     }, 500);
   };
 
-  const myExistingProfile = user
-    ? members.find((m) => m.ownerUid === user.uid) || null
-    : null;
-  const activeProfile =
-    myExistingProfile ||
-    (!user ? members.find((m) => !m.isSample) || null : null) ||
-    (effectiveCanViewPrivate
-      ? members.find((m) => m.approvalStatus === 'approved') || members[0] || null
-      : null);
+  const myExistingProfile =
+    user && !isSystemSuperAdmin
+      ? members.find((m) => m.ownerUid === user.uid) || null
+      : null;
+  const activeProfile = myExistingProfile;
 
   return (
     <div className={`min-h-screen flex bg-[#F8FAFC] ${lang === 'bn' ? 'lang-bn' : ''}`}>
@@ -1067,11 +1368,13 @@ function MainApp() {
           activePage={activePage}
           activeCreativeTab={activeCreativeTab}
           isAdmin={effectiveIsAdmin}
+          isSystemSuperAdmin={isSystemSuperAdmin}
           isSignedIn={!!user}
           isPending={isPendingApproval}
           isOpenMobile={sidebarOpenMobile}
           isCollapsed={sidebarCollapsed}
-          unreadNotices={unreadNotices}
+          unreadNotices={unreadNotices + adminUnreadCount}
+          adminUnreadCount={adminUnreadCount}
           notificationsEnabled={notificationsEnabled}
           onNavigate={handleNavigate}
           onChangeLang={setLang}
@@ -1162,13 +1465,14 @@ function MainApp() {
               lang={lang}
               siteConfig={siteConfig}
               notices={notices}
-              memberCount={members.filter((m) => m.approvalStatus === 'approved').length}
+              memberCount={liveApprovedMemberCount}
               albumCount={photoAlbums.length}
               departedCount={departedFriends.length}
               worksCount={creativeWorks.length}
               isSignedIn={!!user}
               isApproved={realIsApproved}
               isAdmin={realIsAdmin}
+              isSystemSuperAdmin={isSystemSuperAdmin}
               userDisplayName={
                 myExistingProfile
                   ? lang === 'bn'
@@ -1286,7 +1590,7 @@ function MainApp() {
             />
           )}
 
-          {activePage === 'profile' && !isPendingApproval && (
+          {activePage === 'profile' && !isPendingApproval && !isSystemSuperAdmin && (
             <ProfilePage
               lang={lang}
               profile={activeProfile}
@@ -1302,6 +1606,7 @@ function MainApp() {
             <AdminPage
               lang={lang}
               members={members}
+              notifications={adminNotifications}
               notices={notices}
               siteConfig={siteConfig}
               isRealSuperAdmin={realIsSuperAdmin}
@@ -1309,6 +1614,8 @@ function MainApp() {
               onRejectMember={handleRejectMember}
               onToggleAssistantAdmin={handleToggleAssistantAdmin}
               onDeleteMember={handleDeleteMember}
+              onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+              onDeleteNotification={handleDeleteNotification}
               onAddNotice={handleAddNotice}
               onDeleteNotice={handleDeleteNotice}
               onSaveConfig={handleSaveConfig}

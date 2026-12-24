@@ -28,6 +28,7 @@ interface HomePageProps {
   isSignedIn: boolean;
   isApproved: boolean;
   isAdmin: boolean;
+  isSystemSuperAdmin?: boolean;
   userDisplayName?: string;
   onNavigate: (page: PageId) => void;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
@@ -55,6 +56,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   isSignedIn,
   isApproved,
   isAdmin,
+  isSystemSuperAdmin = false,
   userDisplayName,
   onNavigate,
   onEmailSignIn,
@@ -110,7 +112,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 )}
               </p>
 
-              {isSignedIn && (
+              {canViewDashboard && (
                 <div className="mt-5 flex flex-wrap items-center justify-center md:justify-start gap-3">
                   <button
                     onClick={() => onNavigate('directory')}
@@ -119,13 +121,15 @@ export const HomePage: React.FC<HomePageProps> = ({
                     <Users className="w-4 h-4" />
                     {t(lang, 'বন্ধুদের ডিরেক্টরি', 'Friends Directory')}
                   </button>
-                  <button
-                    onClick={() => onNavigate('profile')}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/25 text-sm sm:text-base font-medium transition-colors cursor-pointer"
-                  >
-                    <UserCircle2 className="w-4 h-4" />
-                    {t(lang, 'আমার প্রোফাইল', 'My Profile')}
-                  </button>
+                  {!isSystemSuperAdmin && (
+                    <button
+                      onClick={() => onNavigate('profile')}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/25 text-sm sm:text-base font-medium transition-colors cursor-pointer"
+                    >
+                      <UserCircle2 className="w-4 h-4" />
+                      {t(lang, 'আমার প্রোফাইল', 'My Profile')}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

@@ -9,14 +9,16 @@ import {
   Bell,
   Users,
   Settings,
+  CheckCheck,
 } from 'lucide-react';
-import { Language, MemberProfile, NoticeItem, SiteConfig } from '../types';
+import { AdminNotification, Language, MemberProfile, NoticeItem, SiteConfig } from '../types';
 import { t } from '../utils/translations';
 import { TranslateButton } from '../components/PWAInstallBanner';
 
 interface AdminPageProps {
   lang: Language;
   members: MemberProfile[];
+  notifications: AdminNotification[];
   notices: NoticeItem[];
   siteConfig: SiteConfig;
   isRealSuperAdmin: boolean;
@@ -24,17 +26,20 @@ interface AdminPageProps {
   onRejectMember: (id: string) => Promise<void>;
   onToggleAssistantAdmin: (member: MemberProfile) => Promise<void>;
   onDeleteMember: (id: string) => Promise<void>;
+  onMarkAllNotificationsRead: () => Promise<void>;
+  onDeleteNotification: (id: string) => Promise<void>;
   onAddNotice: (notice: Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   onDeleteNotice: (id: string) => Promise<void>;
   onSaveConfig: (config: SiteConfig) => Promise<void>;
   onSeedToFirestore?: () => Promise<void>;
 }
 
-type AdminTab = 'members' | 'notices' | 'settings';
+type AdminTab = 'members' | 'notifications' | 'notices' | 'settings';
 
 export const AdminPage: React.FC<AdminPageProps> = ({
   lang,
   members,
+  notifications,
   notices,
   siteConfig,
   isRealSuperAdmin,
@@ -42,6 +47,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onRejectMember,
   onToggleAssistantAdmin,
   onDeleteMember,
+  onMarkAllNotificationsRead,
+  onDeleteNotification,
   onAddNotice,
   onDeleteNotice,
   onSaveConfig,
@@ -63,6 +70,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const pending = members.filter((m) => m.approvalStatus === 'pending');
   const approved = members.filter((m) => m.approvalStatus === 'approved');
+  const unreadNotifs = notifications.filter((n) => !n.read).length;
 
   const handleNoticeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -147,6 +155,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         </button>
 
         <button
+          onClick={() => setTab('notifications')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+            tab === 'notifications' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
+          }`}
+        >
+          <Bell className="w-4 h-4" />
+          {t(lang, 'নোটিফিকেশন', 'Notifications')}
+          {unreadNotifs > 0 && (
+            <span className="ml-1 px-2 py-0.5 rounded bg-[#D95D24] text-white text-xs tabular-nums">
+              {unreadNotifs}
+            </span>
+          )}
+        </button>
+
+        <button
           onClick={() => setTab('notices')}
           className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
             tab === 'notices' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
@@ -222,6 +245,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wide bg-slate-50">
+                    <th className="py-3.5 px-5">{t(lang, 'আইডি', 'Member ID')}</th>
                     <th className="py-3.5 px-5">{t(lang, 'নাম', 'Name')}</th>
                     <th className="py-3.5 px-5">{t(lang, 'রক্ত / শহর', 'Blood / City')}</th>
                     <th className="py-3.5 px-5">{t(lang, 'পদমর্যাদা', 'Role')}</th>
@@ -231,6 +255,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <tbody className="divide-y divide-slate-200 text-sm">
                   {approved.map((m) => (
                     <tr key={m.id} className="hover:bg-slate-50/70">
+                      <td className="py-4 px-5 whitespace-nowrap">
+                        <span className="inline-flex px-2.5 py-1 rounded bg-[#0F294A]/10 text-[#0F294A] text-xs font-bold tabular-nums">
+                          {m.memberCode || '—'}
+                        </span>
+                      </td>
                       <td className="py-4 px-5">
                         <div className="font-semibold text-[#0F172A]">{m.fullNameEn}</div>
                         <div className="text-slate-500">{m.fullNameBn} ({m.nickname})</div>
@@ -274,6 +303,75 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
           </section>
         </div>
+      )}
+
+      {/* NOTIFICATIONS TAB */}
+      {tab === 'notifications' && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-2xl font-semibold text-[#0F172A]">
+              {t(lang, 'নতুন নিবন্ধন নোটিফিকেশন', 'Registration Notifications')} ({unreadNotifs})
+            </h2>
+            {unreadNotifs > 0 && (
+              <button
+                type="button"
+                onClick={onMarkAllNotificationsRead}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium cursor-pointer"
+              >
+                <CheckCheck className="w-4 h-4" />
+                {t(lang, 'সব পঠিত করুন', 'Mark All Read')}
+              </button>
+            )}
+          </div>
+
+          {notifications.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-6 text-slate-500">
+              {t(lang, 'কোনো নতুন নোটিফিকেশন নেই।', 'No notifications yet.')}
+            </div>
+          ) : (
+            <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
+              {notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={`p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                    n.read ? 'bg-white' : 'bg-amber-50/60'
+                  }`}
+                >
+                  <div>
+                    <div className="font-semibold text-base text-[#0F172A] flex items-center gap-2">
+                      <span>{t(lang, n.titleBn, n.titleEn)}</span>
+                      {!n.read && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[#D95D24] text-white">
+                          {t(lang, 'নতুন', 'New')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-sm text-slate-700 mt-1">
+                      {n.applicantNameBn} ({n.applicantNameEn}) · {n.applicantEmail}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setTab('members')}
+                      className="px-3.5 py-2 rounded-lg bg-[#0F294A] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      {t(lang, 'অনুমোদন পাতায় যান', 'Review')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteNotification(n.id)}
+                      aria-label="Delete notification"
+                      className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* NOTICES TAB */}

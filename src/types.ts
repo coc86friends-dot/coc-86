@@ -79,9 +79,24 @@ export interface MemberProfile {
   photoUrl?: string;
   approvalStatus: ApprovalStatus;
   role: MemberRole;
+  memberCode?: string;
   isSample?: boolean;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface AdminNotification {
+  id: string;
+  type: 'new_registration';
+  titleBn: string;
+  titleEn: string;
+  applicantNameBn: string;
+  applicantNameEn: string;
+  applicantEmail: string;
+  ownerUid: string;
+  memberId: string;
+  read: boolean;
+  createdAt?: string;
 }
 
 export interface NoticeItem {

@@ -504,6 +504,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
 
             <div className="flex-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#F4A261] font-medium">
+                {profile.memberCode && (
+                  <span className="px-2 py-0.5 rounded bg-[#F59E0B] text-[#0F294A] font-bold tabular-nums">
+                    {profile.memberCode}
+                  </span>
+                )}
                 <span>
                   {profile.approvalStatus === 'approved'
                     ? t(lang, 'অনুমোদিত সদস্য', 'Approved Member')

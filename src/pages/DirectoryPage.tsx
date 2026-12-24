@@ -215,8 +215,13 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   )}
                   <div className="min-w-0 flex-1">
                     {/* Names are NEVER auto-translated; show user-entered primary name + secondary */}
-                    <h3 className="text-lg font-semibold text-[#0F172A] leading-snug">
-                      {lang === 'bn' ? m.fullNameBn : m.fullNameEn}
+                    <h3 className="text-lg font-semibold text-[#0F172A] leading-snug flex flex-wrap items-center gap-2">
+                      <span>{lang === 'bn' ? m.fullNameBn : m.fullNameEn}</span>
+                      {m.memberCode && (
+                        <span className="text-[11px] font-bold tabular-nums px-2 py-0.5 rounded bg-[#0F294A]/10 text-[#0F294A] shrink-0">
+                          {m.memberCode}
+                        </span>
+                      )}
                     </h3>
                     <p className="text-sm text-slate-500 truncate">
                       {lang === 'bn' ? m.fullNameEn : m.fullNameBn}
@@ -308,7 +313,14 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h2 className="font-display text-2xl font-bold truncate">{selected.fullNameEn}</h2>
+                  <h2 className="font-display text-2xl font-bold flex flex-wrap items-center gap-2">
+                    <span className="truncate">{selected.fullNameEn}</span>
+                    {selected.memberCode && (
+                      <span className="text-xs font-bold tabular-nums px-2.5 py-0.5 rounded bg-[#F59E0B] text-[#0F294A] shrink-0">
+                        {selected.memberCode}
+                      </span>
+                    )}
+                  </h2>
                   <p className="text-lg text-[#F4A261] mt-0.5 truncate">{selected.fullNameBn}</p>
                   <p className="text-sm text-slate-200 mt-1">
                     {t(lang, 'ডাকনাম:', 'Nickname:')} {selected.nickname}
