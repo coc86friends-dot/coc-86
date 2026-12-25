@@ -204,6 +204,7 @@ function MainApp() {
     return Notification.permission === 'granted';
   });
   const [focusPendingToken, setFocusPendingToken] = useState(0);
+  const [focusNoticesToken, setFocusNoticesToken] = useState(0);
   const seenPendingIdsRef = useRef<Set<string> | null>(null);
   const langRef = useRef<Language>(lang);
   langRef.current = lang;
@@ -2000,6 +2001,12 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [realIsAdmin]);
 
+  const handleGoToPostNotice = useCallback(() => {
+    if (!realIsAdmin) return;
+    setActivePage('admin');
+    setFocusNoticesToken((prev) => prev + 1);
+  }, [realIsAdmin]);
+
   const handleEnableNotifications = async () => {
     setUnreadNotices(0);
     if (typeof Notification === 'undefined') {
@@ -2164,8 +2171,7 @@ function MainApp() {
                 onMarkAsRead={handleMarkNotificationsPanelRead}
                 onNavigate={handleNavigate}
                 onGoToPendingApprovals={handleGoToPendingApprovals}
-                onAddNotice={handleAddNotice}
-                onShowToast={showToast}
+                onGoToPostNotice={handleGoToPostNotice}
               />
             )}
             <button
@@ -2382,6 +2388,7 @@ function MainApp() {
               onSaveConfig={handleSaveConfig}
               onSeedToFirestore={handleSeedToFirestore}
               focusPendingToken={focusPendingToken}
+              focusNoticesToken={focusNoticesToken}
             />
           )}
         </main>

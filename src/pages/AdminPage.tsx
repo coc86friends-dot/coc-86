@@ -77,6 +77,7 @@ interface AdminPageProps {
   onSaveConfig: (config: SiteConfig) => Promise<void>;
   onSeedToFirestore?: () => Promise<void>;
   focusPendingToken?: number;
+  focusNoticesToken?: number;
 }
 
 type AdminTab = 'members' | 'formConfig' | 'notifications' | 'notices' | 'settings';
@@ -104,6 +105,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onSaveConfig,
   onSeedToFirestore,
   focusPendingToken = 0,
+  focusNoticesToken = 0,
 }) => {
   const [tab, setTab] = useState<AdminTab>('members');
 
@@ -118,6 +120,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }, 80);
     return () => clearTimeout(timer);
   }, [focusPendingToken]);
+
+  useEffect(() => {
+    if (focusNoticesToken <= 0) return;
+    setTab('notices');
+    const timer = setTimeout(() => {
+      const el = document.getElementById('admin-notice-form');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [focusNoticesToken]);
   const [noticeTitleBn, setNoticeTitleBn] = useState('');
   const [noticeTitleEn, setNoticeTitleEn] = useState('');
   const [noticeBodyBn, setNoticeBodyBn] = useState('');
@@ -1430,8 +1444,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'notices' && (
         <div className="space-y-8">
           <form
+            id="admin-notice-form"
             onSubmit={handleNoticeSubmit}
-            className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
+            className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4 scroll-mt-20"
           >
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-xl font-semibold text-[#116530]">

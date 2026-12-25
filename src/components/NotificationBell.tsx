@@ -9,10 +9,9 @@ import {
   X,
   ArrowRight,
   Pin,
-  Loader2,
 } from 'lucide-react';
 import { CreativeWork, Language, MemberProfile, NoticeItem, PageId } from '../types';
-import { requestSmartTranslation, t } from '../utils/translations';
+import { t } from '../utils/translations';
 
 interface NotificationBellProps {
   lang: Language;
@@ -24,10 +23,7 @@ interface NotificationBellProps {
   onMarkAsRead: () => void;
   onNavigate: (page: PageId) => void;
   onGoToPendingApprovals: () => void;
-  onAddNotice: (
-    notice: Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
-  ) => Promise<void>;
-  onShowToast?: (msg: string) => void;
+  onGoToPostNotice: () => void;
 }
 
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -72,20 +68,10 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   onMarkAsRead,
   onNavigate,
   onGoToPendingApprovals,
-  onAddNotice,
-  onShowToast,
+  onGoToPostNotice,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [selectedNotice, setSelectedNotice] = useState<NoticeItem | null>(null);
-  const [showPostModal, setShowPostModal] = useState(false);
-
-  // Quick Post Notice form state
-  const [titleBn, setTitleBn] = useState('');
-  const [bodyBn, setBodyBn] = useState('');
-  const [category, setCategory] = useState<NoticeItem['category']>('general');
-  const [pinned, setPinned] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -166,80 +152,6 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     }
   };
 
-  const translateWithTimeout = async (text: string, timeoutMs = 3500): Promise<string> => {
-    try {
-      const timeoutPromise = new Promise<string>((resolve) => {
-        window.setTimeout(() => resolve(text), timeoutMs);
-      });
-      const result = await Promise.race([
-        requestSmartTranslation(text, 'bn', 'en'),
-        timeoutPromise,
-      ]);
-      return (result && result.trim()) ? result.trim() : text;
-    } catch {
-      return text;
-    }
-  };
-
-  const handlePostNoticeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (saving) return;
-    setFormError(null);
-    const trimmedTitleBn = titleBn.trim();
-    const trimmedBodyBn = bodyBn.trim();
-    if (!trimmedTitleBn) {
-      const msg = t(lang, 'অনুগ্রহ করে নোটিশের শিরোনাম লিখুন।', 'Please enter the notice title.');
-      setFormError(msg);
-      onShowToast?.(msg);
-      return;
-    }
-    if (!trimmedBodyBn) {
-      const msg = t(lang, 'অনুগ্রহ করে বার্তার বিস্তারিত লিখুন।', 'Please enter the message details.');
-      setFormError(msg);
-      onShowToast?.(msg);
-      return;
-    }
-    setSaving(true);
-    try {
-      const [titleEn, bodyEn] = await Promise.all([
-        translateWithTimeout(trimmedTitleBn, 3500),
-        translateWithTimeout(trimmedBodyBn, 3500),
-      ]);
-      const today = new Date().toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-      await onAddNotice({
-        titleBn: trimmedTitleBn,
-        titleEn,
-        bodyBn: trimmedBodyBn,
-        bodyEn,
-        category,
-        dateLabel: today,
-        pinned,
-        active: true,
-      });
-      setTitleBn('');
-      setBodyBn('');
-      setCategory('general');
-      setPinned(false);
-      setFormError(null);
-      setShowPostModal(false);
-    } catch (err) {
-      const fallbackMsg = t(
-        lang,
-        'নোটিশ প্রকাশ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
-        'Could not publish notice. Please try again.'
-      );
-      const errMsg = err instanceof Error && err.message ? err.message : fallbackMsg;
-      setFormError(errMsg);
-      onShowToast?.(fallbackMsg);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <>
       <div className="relative" ref={containerRef}>
@@ -279,8 +191,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                       type="button"
                       onClick={() => {
                         setIsOpen(false);
-                        setFormError(null);
-                        setShowPostModal(true);
+                        onGoToPostNotice();
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                     >
@@ -387,7 +298,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                     }
 
                     const w = entry.data;
-                    const creator = t(lang, w.creatorNameBn, w.creatorNameEn) || t(lang, 'একজন বন্ধু', 'A batchmate');
+                    const creator =
+                      t(lang, w.creatorNameBn, w.creatorNameEn) ||
+                      t(lang, 'একজন বন্ধু', 'A batchmate');
                     const workTitle = t(lang, w.titleBn, w.titleEn);
                     return (
                       <button
@@ -473,121 +386,6 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 {t(lang, 'বন্ধ করুন', 'Close')}
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Quick Admin "Post New Notice" Modal */}
-      {showPostModal && isAdmin && (
-        <div
-          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/60"
-          onClick={() => setShowPostModal(false)}
-        >
-          <div
-            className="w-full max-w-md my-auto max-h-[85dvh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-4 pb-3 border-b border-slate-200">
-              <div>
-                <h2 className="font-display text-xl font-bold text-[#116530]">
-                  {t(lang, 'নতুন নোটিশ পোস্ট করুন', 'Post New Notice')}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {t(
-                    lang,
-                    'বাংলায় লিখুন — সংরক্ষণের সময় ইংরেজিতে স্বয়ংক্রিয়ভাবে অনুবাদ হয়ে যাবে।',
-                    'Write in Bengali — automatically translates to English when saved.'
-                  )}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPostModal(false)}
-                aria-label={t(lang, 'বন্ধ করুন', 'Close')}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form noValidate onSubmit={handlePostNoticeSubmit} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  {t(lang, 'শিরোনাম *', 'Title *')}
-                </label>
-                <input
-                  required
-                  value={titleBn}
-                  onChange={(e) => {
-                    setTitleBn(e.target.value);
-                    if (formError) setFormError(null);
-                  }}
-                  placeholder={t(lang, 'যেমন: আগামী পুনর্মিলনীর তারিখ ঘোষণা', 'Enter notice title...')}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]/40 focus:border-[#116530]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  {t(lang, 'বার্তার বিস্তারিত *', 'Message Details *')}
-                </label>
-                <textarea
-                  required
-                  rows={4}
-                  value={bodyBn}
-                  onChange={(e) => {
-                    setBodyBn(e.target.value);
-                    if (formError) setFormError(null);
-                  }}
-                  placeholder={t(lang, 'একাধিক লাইনে বিস্তারিত লিখুন...', 'Write full message details...')}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#116530]/40 focus:border-[#116530]"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as NoticeItem['category'])}
-                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm"
-                >
-                  <option value="general">{t(lang, 'সাধারণ নোটিশ', 'General')}</option>
-                  <option value="reunion">{t(lang, 'পুনর্মিলনী', 'Reunion')}</option>
-                  <option value="welfare">{t(lang, 'কল্যাণ ও সেবা', 'Welfare')}</option>
-                  <option value="memorial">{t(lang, 'স্মরণসভা', 'Memorial')}</option>
-                </select>
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={pinned}
-                    onChange={(e) => setPinned(e.target.checked)}
-                    className="w-4 h-4 rounded"
-                  />
-                  {t(lang, 'উপরে পিন করুন', 'Pin to top')}
-                </label>
-              </div>
-
-              {formError && (
-                <p className="text-sm text-rose-600 font-medium">{formError}</p>
-              )}
-
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowPostModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50 cursor-pointer"
-                >
-                  {t(lang, 'বাতিল', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
-                >
-                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                  {saving ? t(lang, 'প্রকাশ হচ্ছে...', 'Publishing...') : t(lang, 'প্রকাশ করুন', 'Publish Notice')}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
