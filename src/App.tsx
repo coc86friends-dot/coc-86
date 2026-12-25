@@ -1621,7 +1621,7 @@ function MainApp() {
       return next;
     });
     setUnreadNotices((n) => n + 1);
-    showToast(t(lang, 'নতুন নোটিশ প্রকাশ করা হয়েছে।', 'Notice published.'));
+    showToast(t(lang, 'নোটিশ সফলভাবে প্রকাশিত হয়েছে', 'Notice published successfully.'));
   };
 
   const handleUpdateNotice = async (
@@ -2165,6 +2165,7 @@ function MainApp() {
                 onNavigate={handleNavigate}
                 onGoToPendingApprovals={handleGoToPendingApprovals}
                 onAddNotice={handleAddNotice}
+                onShowToast={showToast}
               />
             )}
             <button

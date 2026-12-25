@@ -27,6 +27,7 @@ interface NotificationBellProps {
   onAddNotice: (
     notice: Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
+  onShowToast?: (msg: string) => void;
 }
 
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -72,6 +73,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   onNavigate,
   onGoToPendingApprovals,
   onAddNotice,
+  onShowToast,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [selectedNotice, setSelectedNotice] = useState<NoticeItem | null>(null);
@@ -164,31 +166,45 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     }
   };
 
+  const translateWithTimeout = async (text: string, timeoutMs = 3500): Promise<string> => {
+    try {
+      const timeoutPromise = new Promise<string>((resolve) => {
+        window.setTimeout(() => resolve(text), timeoutMs);
+      });
+      const result = await Promise.race([
+        requestSmartTranslation(text, 'bn', 'en'),
+        timeoutPromise,
+      ]);
+      return (result && result.trim()) ? result.trim() : text;
+    } catch {
+      return text;
+    }
+  };
+
   const handlePostNoticeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setFormError(null);
     const trimmedTitleBn = titleBn.trim();
     const trimmedBodyBn = bodyBn.trim();
-    if (!trimmedTitleBn || !trimmedBodyBn) {
-      setFormError(
-        t(lang, 'নোটিশের শিরোনাম ও বিস্তারিত বার্তা লিখুন।', 'Please enter both title and message details.')
-      );
+    if (!trimmedTitleBn) {
+      const msg = t(lang, 'অনুগ্রহ করে নোটিশের শিরোনাম লিখুন।', 'Please enter the notice title.');
+      setFormError(msg);
+      onShowToast?.(msg);
+      return;
+    }
+    if (!trimmedBodyBn) {
+      const msg = t(lang, 'অনুগ্রহ করে বার্তার বিস্তারিত লিখুন।', 'Please enter the message details.');
+      setFormError(msg);
+      onShowToast?.(msg);
       return;
     }
     setSaving(true);
     try {
-      let titleEn = trimmedTitleBn;
-      let bodyEn = trimmedBodyBn;
-      try {
-        const [trTitle, trBody] = await Promise.all([
-          requestSmartTranslation(trimmedTitleBn, 'bn', 'en'),
-          requestSmartTranslation(trimmedBodyBn, 'bn', 'en'),
-        ]);
-        if (trTitle) titleEn = trTitle;
-        if (trBody) bodyEn = trBody;
-      } catch {
-        // Fallback safely to original text if translation service is unavailable
-      }
+      const [titleEn, bodyEn] = await Promise.all([
+        translateWithTimeout(trimmedTitleBn, 3500),
+        translateWithTimeout(trimmedBodyBn, 3500),
+      ]);
       const today = new Date().toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
@@ -208,7 +224,17 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       setBodyBn('');
       setCategory('general');
       setPinned(false);
+      setFormError(null);
       setShowPostModal(false);
+    } catch (err) {
+      const fallbackMsg = t(
+        lang,
+        'নোটিশ প্রকাশ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+        'Could not publish notice. Please try again.'
+      );
+      const errMsg = err instanceof Error && err.message ? err.message : fallbackMsg;
+      setFormError(errMsg);
+      onShowToast?.(fallbackMsg);
     } finally {
       setSaving(false);
     }
@@ -401,11 +427,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       {/* Full Notice Detail Modal */}
       {selectedNotice && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/60"
           onClick={() => setSelectedNotice(null)}
         >
           <div
-            className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 max-h-[85vh] overflow-y-auto space-y-4"
+            className="w-full max-w-xl my-auto max-h-[85dvh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
@@ -454,11 +480,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       {/* Quick Admin "Post New Notice" Modal */}
       {showPostModal && isAdmin && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto p-4 bg-black/60"
           onClick={() => setShowPostModal(false)}
         >
           <div
-            className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-md my-auto max-h-[85dvh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 pb-3 border-b border-slate-200">
@@ -484,7 +510,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handlePostNoticeSubmit} className="mt-4 space-y-4">
+            <form noValidate onSubmit={handlePostNoticeSubmit} className="mt-4 space-y-4">
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1">
                   {t(lang, 'শিরোনাম *', 'Title *')}
@@ -492,7 +518,10 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 <input
                   required
                   value={titleBn}
-                  onChange={(e) => setTitleBn(e.target.value)}
+                  onChange={(e) => {
+                    setTitleBn(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
                   placeholder={t(lang, 'যেমন: আগামী পুনর্মিলনীর তারিখ ঘোষণা', 'Enter notice title...')}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]/40 focus:border-[#116530]"
                 />
@@ -506,7 +535,10 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                   required
                   rows={4}
                   value={bodyBn}
-                  onChange={(e) => setBodyBn(e.target.value)}
+                  onChange={(e) => {
+                    setBodyBn(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
                   placeholder={t(lang, 'একাধিক লাইনে বিস্তারিত লিখুন...', 'Write full message details...')}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#116530]/40 focus:border-[#116530]"
                 />
