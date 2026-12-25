@@ -661,22 +661,7 @@ function MainApp() {
     return message || code || t(lang, 'লগইন সম্পন্ন হয়নি। আবার চেষ্টা করুন।', 'Sign-in was cancelled or failed.');
   };
 
-  const isMobileOrInAppBrowser = (): boolean => {
-    if (typeof navigator === 'undefined') return false;
-    const ua = navigator.userAgent || '';
-    const isMobileUA = /Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Mobile|BlackBerry/i.test(ua);
-    const isInAppWebView =
-      /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Messenger|Line\/|Twitter|LinkedInApp|MicroMessenger|; wv\)|\bwv\b/i.test(
-        ua
-      );
-    const isStandalonePWA =
-      typeof window !== 'undefined' &&
-      (window.matchMedia?.('(display-mode: standalone)').matches ||
-        (navigator as Navigator & { standalone?: boolean }).standalone === true);
-    return isMobileUA || isInAppWebView || isStandalonePWA;
-  };
-
-  // Complete Google Sign-In redirect flow once on mount when returning from Google redirect
+  // Complete Google Sign-In redirect flow once on mount when returning from mobile browser redirect
   useEffect(() => {
     let active = true;
     getRedirectResult(auth)
@@ -688,10 +673,6 @@ function MainApp() {
       })
       .catch((err) => {
         if (!active) return;
-        const code = (err as { code?: string })?.code || '';
-        if (code === 'auth/null-user' || code === 'auth/no-auth-event') {
-          return;
-        }
         console.error('Google redirect sign-in error:', err);
         showToast(formatExactAuthError(err));
       });
@@ -703,42 +684,31 @@ function MainApp() {
 
   // Auth actions
   const handleSignIn = async () => {
-    const startRedirect = async (toastBn: string, toastEn: string) => {
-      try {
-        showToast(t(lang, toastBn, toastEn));
-        await signInWithRedirect(auth, googleProvider);
-      } catch (redirectErr) {
-        console.error('Google redirect fallback error:', redirectErr);
-        const msg = formatExactAuthError(redirectErr);
-        showToast(msg);
-        throw new Error(msg);
-      }
-    };
-
-    if (isMobileOrInAppBrowser()) {
-      await startRedirect(
-        'Google লগইন পেজে রিডাইরেক্ট করা হচ্ছে...',
-        'Redirecting to Google Sign-In...'
-      );
-      return;
-    }
-
     try {
       await signInWithPopup(auth, googleProvider);
       showToast(t(lang, 'সফলভাবে লগইন হয়েছে।', 'Signed in successfully.'));
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
       if (
-        code === 'auth/popup-closed-by-user' ||
         code === 'auth/popup-blocked' ||
-        code === 'auth/cancelled-popup-request' ||
         code === 'auth/operation-not-supported-in-this-environment'
       ) {
-        await startRedirect(
-          'পপআপ সম্পন্ন হয়নি — Google লগইন পেজে রিডাইরেক্ট করা হচ্ছে...',
-          'Popup interrupted — redirecting to Google Sign-In...'
-        );
-        return;
+        try {
+          showToast(
+            t(
+              lang,
+              'পপআপ ব্লক হওয়ায় Google লগইন পেজে রিডাইরেক্ট করা হচ্ছে...',
+              'Popup blocked — redirecting to Google Sign-In...'
+            )
+          );
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          console.error('Google redirect fallback error:', redirectErr);
+          const msg = formatExactAuthError(redirectErr);
+          showToast(msg);
+          throw new Error(msg);
+        }
       }
       console.error('Google sign-in error:', err);
       const msg = formatExactAuthError(err);
