@@ -164,7 +164,9 @@ export const HomePage: React.FC<HomePageProps> = ({
   onSignOut,
 }) => {
   const canViewDashboard = isSignedIn && (isApproved || isAdmin);
-  const sortedNotices = [...notices].sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  const sortedNotices = [...notices]
+    .filter((n) => n.active !== false)
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
 
   const [showBannerModal, setShowBannerModal] = useState(false);
   const [bannerModalTab, setBannerModalTab] = useState<'gallery' | 'url'>('gallery');
@@ -616,7 +618,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       <h3 className="mt-2 font-display text-xl font-semibold text-[#0F172A]">
                         {t(lang, notice.titleBn, notice.titleEn)}
                       </h3>
-                      <p className="mt-2 text-base text-slate-600 leading-relaxed">
+                      <p className="mt-2 text-base text-slate-600 leading-relaxed whitespace-pre-line break-words">
                         {t(lang, notice.bodyBn, notice.bodyEn)}
                       </p>
                     </article>

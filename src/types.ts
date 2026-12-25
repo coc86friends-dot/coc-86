@@ -140,6 +140,7 @@ export interface NoticeItem {
   category: 'reunion' | 'welfare' | 'general' | 'memorial';
   dateLabel: string;
   pinned: boolean;
+  active?: boolean;
   authorUid: string;
   createdAt?: string;
   updatedAt?: string;

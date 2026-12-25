@@ -21,6 +21,8 @@ import {
   MessageCircle,
   Copy,
   CheckCircle2,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   AdminNotification,
@@ -67,6 +69,10 @@ interface AdminPageProps {
   onAddNotice: (
     notice: Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
+  onUpdateNotice: (
+    id: string,
+    notice: Partial<Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>>
+  ) => Promise<void>;
   onDeleteNotice: (id: string) => Promise<void>;
   onSaveConfig: (config: SiteConfig) => Promise<void>;
   onSeedToFirestore?: () => Promise<void>;
@@ -93,6 +99,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onMarkAllNotificationsRead,
   onDeleteNotification,
   onAddNotice,
+  onUpdateNotice,
   onDeleteNotice,
   onSaveConfig,
   onSeedToFirestore,
@@ -117,6 +124,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [noticeBodyEn, setNoticeBodyEn] = useState('');
   const [noticeCategory, setNoticeCategory] = useState<NoticeItem['category']>('general');
   const [noticePinned, setNoticePinned] = useState(false);
+  const [noticeActive, setNoticeActive] = useState(true);
+  const [editingNoticeId, setEditingNoticeId] = useState<string | null>(null);
 
   const [fbUrl, setFbUrl] = useState(siteConfig.facebookGroupUrl);
   const [waUrl, setWaUrl] = useState(siteConfig.whatsappGroupUrl);
@@ -561,30 +570,82 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
+  const resetNoticeForm = () => {
+    setEditingNoticeId(null);
+    setNoticeTitleBn('');
+    setNoticeTitleEn('');
+    setNoticeBodyBn('');
+    setNoticeBodyEn('');
+    setNoticeCategory('general');
+    setNoticePinned(false);
+    setNoticeActive(true);
+  };
+
+  const handleEditNoticeStart = (n: NoticeItem) => {
+    setEditingNoticeId(n.id);
+    setNoticeTitleBn(n.titleBn || '');
+    setNoticeTitleEn(n.titleEn || '');
+    setNoticeBodyBn(n.bodyBn || '');
+    setNoticeBodyEn(n.bodyEn || '');
+    setNoticeCategory(n.category || 'general');
+    setNoticePinned(Boolean(n.pinned));
+    setNoticeActive(n.active !== false);
+  };
+
   const handleNoticeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedTitleBn = noticeTitleBn.trim();
+    const trimmedBodyBn = noticeBodyBn.trim();
+    if (!trimmedTitleBn || !trimmedBodyBn) return;
     setBusy(true);
     try {
-      const today = new Date().toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-      await onAddNotice({
-        titleBn: noticeTitleBn.trim(),
-        titleEn: noticeTitleEn.trim(),
-        bodyBn: noticeBodyBn.trim(),
-        bodyEn: noticeBodyEn.trim(),
-        category: noticeCategory,
-        dateLabel: today,
-        pinned: noticePinned,
-      });
-      setNoticeTitleBn('');
-      setNoticeTitleEn('');
-      setNoticeBodyBn('');
-      setNoticeBodyEn('');
-      setNoticePinned(false);
-      setStatusMsg(t(lang, 'নতুন নোটিশ প্রকাশ করা হয়েছে।', 'Notice published successfully.'));
+      let finalTitleEn = noticeTitleEn.trim();
+      let finalBodyEn = noticeBodyEn.trim();
+      if (!finalTitleEn) {
+        try {
+          finalTitleEn = await requestSmartTranslation(trimmedTitleBn, 'bn', 'en');
+        } catch {
+          finalTitleEn = trimmedTitleBn;
+        }
+      }
+      if (!finalBodyEn) {
+        try {
+          finalBodyEn = await requestSmartTranslation(trimmedBodyBn, 'bn', 'en');
+        } catch {
+          finalBodyEn = trimmedBodyBn;
+        }
+      }
+
+      if (editingNoticeId) {
+        await onUpdateNotice(editingNoticeId, {
+          titleBn: trimmedTitleBn,
+          titleEn: finalTitleEn || trimmedTitleBn,
+          bodyBn: trimmedBodyBn,
+          bodyEn: finalBodyEn || trimmedBodyBn,
+          category: noticeCategory,
+          pinned: noticePinned,
+          active: noticeActive,
+        });
+        setStatusMsg(t(lang, 'নোটিশ হালনাগাদ করা হয়েছে।', 'Notice updated successfully.'));
+      } else {
+        const today = new Date().toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        });
+        await onAddNotice({
+          titleBn: trimmedTitleBn,
+          titleEn: finalTitleEn || trimmedTitleBn,
+          bodyBn: trimmedBodyBn,
+          bodyEn: finalBodyEn || trimmedBodyBn,
+          category: noticeCategory,
+          dateLabel: today,
+          pinned: noticePinned,
+          active: noticeActive,
+        });
+        setStatusMsg(t(lang, 'নতুন নোটিশ প্রকাশ করা হয়েছে।', 'Notice published successfully.'));
+      }
+      resetNoticeForm();
     } finally {
       setBusy(false);
     }
@@ -1372,25 +1433,39 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             onSubmit={handleNoticeSubmit}
             className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4"
           >
-            <h2 className="font-display text-xl font-semibold text-[#116530]">
-              {t(lang, 'নতুন নোটিশ প্রকাশ করুন', 'Publish New Notice')}
-            </h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-xl font-semibold text-[#116530]">
+                {editingNoticeId
+                  ? t(lang, 'নোটিশ সম্পাদনা করুন', 'Edit Notice')
+                  : t(lang, 'নতুন নোটিশ পোস্ট করুন', 'Post New Notice')}
+              </h2>
+              {editingNoticeId && (
+                <button
+                  type="button"
+                  onClick={resetNoticeForm}
+                  className="text-sm font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                >
+                  {t(lang, 'বাতিল', 'Cancel')}
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  শিরোনাম (বাংলা) *
+                  {t(lang, 'শিরোনাম (বাংলা) *', 'Title (Bengali) *')}
                 </label>
                 <input
                   required
                   value={noticeTitleBn}
                   onChange={(e) => setNoticeTitleBn(e.target.value)}
+                  placeholder={t(lang, 'বাংলা শিরোনাম লিখুন...', 'Enter notice title...')}
                   className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
                 />
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-sm font-semibold text-slate-700">
-                    Title (English) *
+                    {t(lang, 'শিরোনাম (ইংরেজি - স্বয়ংক্রিয় অনুবাদ)', 'Title (English - Auto-translated)')}
                   </label>
                   <TranslateButton
                     sourceText={noticeTitleBn}
@@ -1400,29 +1475,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   />
                 </div>
                 <input
-                  required
                   value={noticeTitleEn}
                   onChange={(e) => setNoticeTitleEn(e.target.value)}
+                  placeholder={t(lang, 'ফাঁকা রাখলে স্বয়ংক্রিয়ভাবে অনুবাদ হবে', 'Leave blank to auto-translate')}
                   className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
                 />
               </div>
             </div>
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-1">
-                বিস্তারিত (বাংলা) *
+                {t(lang, 'বার্তার বিস্তারিত (বাংলা) *', 'Message Details (Bengali) *')}
               </label>
               <textarea
                 required
                 rows={3}
                 value={noticeBodyBn}
                 onChange={(e) => setNoticeBodyBn(e.target.value)}
+                placeholder={t(lang, 'একাধিক লাইনে বিস্তারিত লিখুন...', 'Write full message details...')}
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
               />
             </div>
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-sm font-semibold text-slate-700">
-                  Body (English) *
+                  {t(lang, 'বার্তার বিস্তারিত (ইংরেজি - স্বয়ংক্রিয় অনুবাদ)', 'Message Details (English - Auto-translated)')}
                 </label>
                 <TranslateButton
                   sourceText={noticeBodyBn}
@@ -1432,15 +1508,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 />
               </div>
               <textarea
-                required
                 rows={3}
                 value={noticeBodyEn}
                 onChange={(e) => setNoticeBodyEn(e.target.value)}
+                placeholder={t(lang, 'ফাঁকা রাখলে স্বয়ংক্রিয়ভাবে অনুবাদ হবে', 'Leave blank to auto-translate')}
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300"
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
                 <select
                   value={noticeCategory}
                   onChange={(e) => setNoticeCategory(e.target.value as NoticeItem['category'])}
@@ -1460,38 +1536,112 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   />
                   {t(lang, 'উপরে পিন করুন', 'Pin to top')}
                 </label>
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={noticeActive}
+                    onChange={(e) => setNoticeActive(e.target.checked)}
+                    className="w-4 h-4 rounded"
+                  />
+                  {t(lang, 'সক্রিয় (সদস্যদের দেখাবে)', 'Active (visible)')}
+                </label>
               </div>
-              <button
-                type="submit"
-                disabled={busy}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                {t(lang, 'প্রকাশ করুন', 'Publish Notice')}
-              </button>
+              <div className="flex items-center gap-2">
+                {editingNoticeId && (
+                  <button
+                    type="button"
+                    onClick={resetNoticeForm}
+                    className="px-4 py-2.5 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium cursor-pointer"
+                  >
+                    {t(lang, 'বাতিল', 'Cancel')}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium cursor-pointer disabled:opacity-60"
+                >
+                  {editingNoticeId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                  {editingNoticeId
+                    ? t(lang, 'সেভ করুন', 'Save Changes')
+                    : t(lang, 'প্রকাশ করুন', 'Publish Notice')}
+                </button>
+              </div>
             </div>
           </form>
 
           <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
-            {notices.map((n) => (
-              <div key={n.id} className="p-5 flex items-start justify-between gap-4">
-                <div>
-                  <div className="text-xs text-slate-500">
-                    {n.dateLabel} · {n.category}
-                  </div>
-                  <div className="font-semibold text-base text-[#0F172A] mt-0.5">
-                    {t(lang, n.titleBn, n.titleEn)}
-                  </div>
-                </div>
-                <button
-                  onClick={() => onDeleteNotice(n.id)}
-                  aria-label="Delete notice"
-                  className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+            {notices.length === 0 ? (
+              <div className="p-6 text-center text-slate-500 text-sm">
+                {t(lang, 'কোনো নোটিশ পাওয়া যায়নি।', 'No notices posted yet.')}
               </div>
-            ))}
+            ) : (
+              notices.map((n) => {
+                const isActive = n.active !== false;
+                return (
+                  <div
+                    key={n.id}
+                    className={`p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 ${
+                      isActive ? '' : 'bg-slate-50/75 opacity-80'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <span>{n.dateLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{n.category}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            isActive
+                              ? 'bg-emerald-50 text-[#116530] border border-emerald-200'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {isActive ? t(lang, 'সক্রিয়', 'Active') : t(lang, 'নিষ্ক্রিয়', 'Inactive')}
+                        </span>
+                      </div>
+                      <div className="font-semibold text-base text-[#0F172A] mt-1">
+                        {t(lang, n.titleBn, n.titleEn)}
+                      </div>
+                      <p className="text-sm text-slate-600 mt-1 whitespace-pre-line break-words">
+                        {t(lang, n.bodyBn, n.bodyEn)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void onUpdateNotice(n.id, { active: !isActive })}
+                        title={isActive ? t(lang, 'নিষ্ক্রিয় করুন', 'Set inactive') : t(lang, 'সক্রিয় করুন', 'Set active')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                          isActive
+                            ? 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                            : 'border-emerald-200 text-[#116530] bg-emerald-50 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {isActive ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        {isActive ? t(lang, 'নিষ্ক্রিয়', 'Hide') : t(lang, 'সক্রিয়', 'Show')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEditNoticeStart(n)}
+                        aria-label={t(lang, 'এডিট করুন', 'Edit notice')}
+                        className="p-2 rounded-lg text-slate-500 hover:text-[#1E3A8A] hover:bg-blue-50 cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteNotice(n.id)}
+                        aria-label={t(lang, 'মুছে ফেলুন', 'Delete notice')}
+                        className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       )}

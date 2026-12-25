@@ -78,6 +78,7 @@ import {
   IOSInstallGuideModal,
   PWAInstallBanner,
 } from './components/PWAInstallBanner';
+import { NotificationBell } from './components/NotificationBell';
 import { HomePage } from './pages/HomePage';
 import { HistoryPage } from './pages/HistoryPage';
 import { LogoPage } from './pages/LogoPage';
@@ -207,6 +208,7 @@ function MainApp() {
   const langRef = useRef<Language>(lang);
   langRef.current = lang;
   const [unreadNotices, setUnreadNotices] = useState(2);
+  const [lastReadNotificationsAt, setLastReadNotificationsAt] = useState<number>(0);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -348,7 +350,7 @@ function MainApp() {
     };
   }, []);
 
-  // Load public collections from Firestore when available
+  // Load public collections from Firestore & keep notices/creativeWorks live for the Notification Bell
   useEffect(() => {
     let active = true;
     async function loadPublic() {
@@ -357,25 +359,60 @@ function MainApp() {
         if (active && cfgSnap.exists()) {
           setSiteConfig({ ...INITIAL_SITE_CONFIG, ...(cfgSnap.data() as SiteConfig) });
         }
-        const noticesSnap = await getDocs(query(collection(db, 'notices'), limit(50)));
-        if (active && !noticesSnap.empty) {
-          setNotices(noticesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NoticeItem, 'id'>) })));
-        }
         const depSnap = await getDocs(query(collection(db, 'departedFriends'), limit(50)));
         if (active && !depSnap.empty) {
           setDepartedFriends(depSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DepartedFriend, 'id'>) })));
-        }
-        const cwSnap = await getDocs(query(collection(db, 'creativeWorks'), limit(50)));
-        if (active && !cwSnap.empty) {
-          setCreativeWorks(cwSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CreativeWork, 'id'>) })));
         }
       } catch {
         // Keep seeded local data silently on cold start or unseeded rules
       }
     }
     loadPublic();
+
+    const unsubNotices = onSnapshot(
+      query(collection(db, 'notices'), limit(50)),
+      (snap) => {
+        if (!active || snap.empty) return;
+        const list = snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            ...(raw as Omit<NoticeItem, 'id'>),
+            id: d.id,
+            createdAt: toIsoTimestamp(raw.createdAt),
+            updatedAt: toIsoTimestamp(raw.updatedAt),
+          };
+        });
+        setNotices(list);
+      },
+      () => {
+        // ignore cold-start errors
+      }
+    );
+
+    const unsubWorks = onSnapshot(
+      query(collection(db, 'creativeWorks'), limit(100)),
+      (snap) => {
+        if (!active || snap.empty) return;
+        const list = snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            ...(raw as Omit<CreativeWork, 'id'>),
+            id: d.id,
+            createdAt: toIsoTimestamp(raw.createdAt),
+            updatedAt: toIsoTimestamp(raw.updatedAt),
+          };
+        });
+        setCreativeWorks(list);
+      },
+      () => {
+        // ignore cold-start errors
+      }
+    );
+
     return () => {
       active = false;
+      unsubNotices();
+      unsubWorks();
     };
   }, []);
 
@@ -705,9 +742,73 @@ function MainApp() {
   const liveApprovedMemberCount = effectiveCanViewPrivate
     ? members.filter((m) => m.approvalStatus === 'approved').length
     : publicApprovedCount;
-  const pendingMembersCount = realIsAdmin
-    ? members.filter((m) => m.approvalStatus === 'pending').length
-    : 0;
+  const pendingMembersList = realIsAdmin
+    ? members.filter((m) => m.approvalStatus === 'pending')
+    : [];
+  const pendingMembersCount = pendingMembersList.length;
+
+  // Load per-user lastReadNotificationsAt from localStorage & Firestore
+  useEffect(() => {
+    if (!user) {
+      setLastReadNotificationsAt(0);
+      return;
+    }
+    const lsKey = `coc86_last_read_notifs_${user.uid}`;
+    let localTs = 0;
+    try {
+      const saved = localStorage.getItem(lsKey);
+      if (saved) localTs = Number(saved) || 0;
+    } catch {
+      // ignore storage errors
+    }
+    if (localTs > 0) {
+      setLastReadNotificationsAt(localTs);
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, 'userPreferences', user.uid));
+        if (cancelled || !snap.exists()) return;
+        const data = snap.data() as { lastReadNotificationsAt?: number };
+        if (typeof data.lastReadNotificationsAt === 'number' && data.lastReadNotificationsAt > localTs) {
+          setLastReadNotificationsAt(data.lastReadNotificationsAt);
+          try {
+            localStorage.setItem(lsKey, String(data.lastReadNotificationsAt));
+          } catch {
+            // ignore
+          }
+        }
+      } catch {
+        // ignore read error
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const handleMarkNotificationsPanelRead = useCallback(() => {
+    const now = Date.now();
+    setLastReadNotificationsAt(now);
+    setUnreadNotices(0);
+    if (!user) return;
+    try {
+      localStorage.setItem(`coc86_last_read_notifs_${user.uid}`, String(now));
+    } catch {
+      // ignore storage errors
+    }
+    setDoc(
+      doc(db, 'userPreferences', user.uid),
+      {
+        lastReadNotificationsAt: now,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch(() => {
+      // gracefully ignore offline / rules propagation errors
+    });
+  }, [user]);
 
   const persistNotificationPreference = useCallback(
     async (enabled: boolean, permission: NotificationPermission | 'unsupported') => {
@@ -1492,11 +1593,20 @@ function MainApp() {
   ) => {
     const id = `notice-${Date.now()}`;
     const authorUid = user?.uid || 'preview-admin';
-    const item: NoticeItem = { id, authorUid, ...data };
+    const nowIso = new Date().toISOString();
+    const item: NoticeItem = {
+      id,
+      authorUid,
+      active: data.active !== false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      ...data,
+    };
     if (user && realIsAdmin) {
       try {
         await setDoc(doc(db, 'notices', id), {
           ...data,
+          active: data.active !== false,
           authorUid: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1506,11 +1616,33 @@ function MainApp() {
       }
     }
     setNotices((prev) => {
-      const next = [item, ...prev];
+      const next = [item, ...prev.filter((n) => n.id !== id)];
       writeLocal({ notices: next });
       return next;
     });
     setUnreadNotices((n) => n + 1);
+    showToast(t(lang, 'নতুন নোটিশ প্রকাশ করা হয়েছে।', 'Notice published.'));
+  };
+
+  const handleUpdateNotice = async (
+    id: string,
+    patch: Partial<Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>>
+  ) => {
+    if (user && realIsAdmin) {
+      try {
+        await updateDoc(doc(db, 'notices', id), {
+          ...patch,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `notices/${id}`);
+      }
+    }
+    setNotices((prev) => {
+      const next = prev.map((n) => (n.id === id ? { ...n, ...patch } : n));
+      writeLocal({ notices: next });
+      return next;
+    });
   };
 
   const handleDeleteNotice = async (id: string) => {
@@ -2019,16 +2151,32 @@ function MainApp() {
             </button>
           </div>
 
-          {/* Right: Single Clean Language Toggle Button */}
-          <button
-            type="button"
-            onClick={() => setLang((prev) => (prev === 'bn' ? 'en' : 'bn'))}
-            aria-label={lang === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#0F294A] hover:bg-[#1E3A8A] text-white text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-          >
-            <Globe className="w-4 h-4 shrink-0" />
-            <span>{lang === 'bn' ? 'English' : 'বাংলা'}</span>
-          </button>
+          {/* Right: Notification Bell (logged-in users) + Language Toggle */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {user && (
+              <NotificationBell
+                lang={lang}
+                isAdmin={realIsAdmin}
+                notices={notices}
+                creativeWorks={creativeWorks}
+                pendingMembers={pendingMembersList}
+                lastReadAt={lastReadNotificationsAt}
+                onMarkAsRead={handleMarkNotificationsPanelRead}
+                onNavigate={handleNavigate}
+                onGoToPendingApprovals={handleGoToPendingApprovals}
+                onAddNotice={handleAddNotice}
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => setLang((prev) => (prev === 'bn' ? 'en' : 'bn'))}
+              aria-label={lang === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#0F294A] hover:bg-[#1E3A8A] text-white text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <Globe className="w-4 h-4 shrink-0" />
+              <span>{lang === 'bn' ? 'English' : 'বাংলা'}</span>
+            </button>
+          </div>
         </header>
 
         {/* Main Content Canvas */}
@@ -2228,6 +2376,7 @@ function MainApp() {
               onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
               onDeleteNotification={handleDeleteNotification}
               onAddNotice={handleAddNotice}
+              onUpdateNotice={handleUpdateNotice}
               onDeleteNotice={handleDeleteNotice}
               onSaveConfig={handleSaveConfig}
               onSeedToFirestore={handleSeedToFirestore}

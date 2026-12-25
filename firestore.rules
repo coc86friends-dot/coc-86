@@ -180,7 +180,7 @@ service cloud.firestore {
 
     function isValidNotice(data) {
       return data.keys().hasAll(['titleEn', 'titleBn', 'bodyEn', 'bodyBn', 'category', 'dateLabel', 'pinned', 'authorUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['titleEn', 'titleBn', 'bodyEn', 'bodyBn', 'category', 'dateLabel', 'pinned', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['titleEn', 'titleBn', 'bodyEn', 'bodyBn', 'category', 'dateLabel', 'pinned', 'active', 'authorUid', 'createdAt', 'updatedAt']) &&
         isStr(data.titleEn, 1, 200) &&
         isStr(data.titleBn, 1, 200) &&
         isStr(data.bodyEn, 1, 5000) &&
@@ -188,6 +188,7 @@ service cloud.firestore {
         data.category in ['reunion', 'welfare', 'general', 'memorial'] &&
         isStr(data.dateLabel, 1, 60) &&
         data.pinned is bool &&
+        (!('active' in data) || data.active is bool) &&
         isValidId(data.authorUid) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;
@@ -375,10 +376,11 @@ service cloud.firestore {
     match /userPreferences/{uid} {
       allow get: if isValidId(uid) && isSignedIn() && request.auth.uid == uid;
       allow create, update: if isValidId(uid) && isSignedIn() && request.auth.uid == uid &&
-        incoming().keys().hasAll(['notificationsEnabled', 'updatedAt']) &&
-        incoming().keys().hasOnly(['notificationsEnabled', 'notificationPermission', 'updatedAt']) &&
-        incoming().notificationsEnabled is bool &&
+        incoming().keys().hasAll(['updatedAt']) &&
+        incoming().keys().hasOnly(['notificationsEnabled', 'notificationPermission', 'lastReadNotificationsAt', 'updatedAt']) &&
+        (!('notificationsEnabled' in incoming()) || incoming().notificationsEnabled is bool) &&
         isOptStr(incoming(), 'notificationPermission', 32) &&
+        (!('lastReadNotificationsAt' in incoming()) || incoming().lastReadNotificationsAt is int) &&
         incoming().updatedAt == request.time;
     }
 
