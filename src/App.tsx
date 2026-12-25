@@ -1911,6 +1911,7 @@ function MainApp() {
               onReorderWorks={handleReorderWorks}
               onReorderCategories={handleReorderCreativeCategories}
               onDeleteWork={handleDeleteWork}
+              onShowToast={showToast}
             />
           )}
 
