@@ -209,15 +209,25 @@ function MainApp() {
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3500);
   }, []);
 
-  // Show smart PWA install prompt on first open
+  // Show smart PWA install prompt only after an approved member logs in (once per session)
+  const isApprovedLoggedIn = Boolean(user) && (realIsApproved || realIsAdmin);
   useEffect(() => {
-    if (isInstalled) return;
-    const dismissed = localStorage.getItem('coc86_install_dismissed');
-    if (!dismissed) {
-      const timer = setTimeout(() => setShowInstallBanner(true), 1200);
-      return () => clearTimeout(timer);
+    if (!isApprovedLoggedIn || isInstalled) {
+      setShowInstallBanner(false);
+      return;
     }
-  }, [isInstalled]);
+    try {
+      const dismissedInSession = sessionStorage.getItem('coc86_install_banner_dismissed') === '1';
+      if (dismissedInSession) {
+        setShowInstallBanner(false);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    const timer = setTimeout(() => setShowInstallBanner(true), 1200);
+    return () => clearTimeout(timer);
+  }, [isApprovedLoggedIn, isInstalled]);
 
   // Persist language choice
   useEffect(() => {
@@ -1636,10 +1646,18 @@ function MainApp() {
 
   // Sidebar utility actions
   const handleInstallClick = async () => {
+    if (isInstalled) {
+      return;
+    }
+    if (isIOS) {
+      setShowIOSModal(true);
+      return;
+    }
     if (isInstallable) {
-      await install();
-    } else if (isInstalled) {
-      showToast(t(lang, 'অ্যাপটি ইতিমধ্যেই ইনস্টল করা আছে।', 'COC 86 is already installed on this device.'));
+      const ok = await install();
+      if (ok) {
+        setShowInstallBanner(false);
+      }
     } else {
       setShowIOSModal(true);
     }
@@ -1694,6 +1712,7 @@ function MainApp() {
           unreadNotices={unreadNotices + adminUnreadCount}
           adminUnreadCount={adminUnreadCount}
           notificationsEnabled={notificationsEnabled}
+          isInstalled={isInstalled}
           onNavigate={handleNavigate}
           onChangeLang={setLang}
           onCloseMobile={() => setSidebarOpenMobile(false)}
@@ -1984,8 +2003,8 @@ function MainApp() {
         </footer>
       </div>
 
-      {/* First-open Smart PWA Install Banner */}
-      {showInstallBanner && !isInstalled && (
+      {/* Post-login Smart PWA Install Banner (approved members only, once per session) */}
+      {isApprovedLoggedIn && showInstallBanner && !isInstalled && (
         <PWAInstallBanner
           lang={lang}
           logoUrl={siteConfig.logoUrl}
@@ -1994,7 +2013,11 @@ function MainApp() {
           isIOS={isIOS}
           onInstall={install}
           onClose={() => {
-            localStorage.setItem('coc86_install_dismissed', '1');
+            try {
+              sessionStorage.setItem('coc86_install_banner_dismissed', '1');
+            } catch {
+              // ignore storage errors
+            }
             setShowInstallBanner(false);
           }}
         />

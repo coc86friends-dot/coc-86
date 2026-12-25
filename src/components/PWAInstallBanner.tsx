@@ -28,6 +28,10 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
   if (isInstalled) return null;
 
   const handleInstallClick = async () => {
+    if (isIOS) {
+      setShowIOSGuide(true);
+      return;
+    }
     if (isInstallable) {
       const ok = await onInstall();
       if (ok) onClose();
@@ -90,7 +94,7 @@ export const IOSInstallGuideModal: React.FC<{
       <div className="w-full max-w-md bg-white rounded-2xl p-6 md:p-7 border border-slate-200 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <h3 className="font-display text-xl font-semibold text-[#116530]">
-            {t(lang, 'আইফোন / ব্রাউজারে অ্যাপ ইনস্টল', 'Install COC 86 App')}
+            {t(lang, 'আইফোন / ব্রাউজারে অ্যাপ ইনস্টল', 'Install COC 86 on iPhone')}
           </h3>
           <button
             onClick={onClose}
@@ -101,50 +105,50 @@ export const IOSInstallGuideModal: React.FC<{
           </button>
         </div>
 
-        <p className="mt-2 text-base text-slate-600">
+        <div className="mt-4 rounded-xl bg-[#F0FDF4] border border-[#116530]/20 p-4 text-[15px] leading-relaxed text-[#0B4120] font-medium">
           {t(
             lang,
-            'সহজ ৩টি ধাপে আপনার ফোনের হোম স্ক্রিনে COC 86 অ্যাপ যুক্ত করুন:',
-            'Follow these three simple steps to add COC 86 to your home screen:'
+            "আইফোনে অ্যাপটি ইনস্টল করতে নিচের (বা উপরের) Share (⍗) বাটনে ট্যাপ করুন এবং তালিকা থেকে 'Add to Home Screen' সিলেক্ট করুন।",
+            "To install the app on iPhone (Safari or Chrome), tap the Share button at the bottom (or top) and select 'Add to Home Screen' from the menu."
           )}
-        </p>
+        </div>
 
-        <ol className="mt-5 space-y-4 text-base text-slate-800">
+        <ol className="mt-5 space-y-3.5 text-sm sm:text-base text-slate-800">
           <li className="flex items-start gap-3">
-            <span className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-semibold text-[#116530] shrink-0">
+            <span className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-semibold text-[#116530] shrink-0 text-sm">
               1
             </span>
             <div className="pt-0.5">
-              {t(lang, 'Safari বা Chrome-এ নিচের ', 'Tap the ')}
+              {t(lang, 'Safari বা Chrome-এ নিচের (বা উপরের) ', 'In Safari or Chrome, tap the ')}
               <span className="inline-flex items-center gap-1 font-semibold text-[#116530]">
                 <Share className="w-4 h-4 inline" />
-                {t(lang, 'Share (শেয়ার)', 'Share')}
+                {t(lang, 'Share (⍗)', 'Share')}
               </span>
-              {t(lang, ' আইকনে ট্যাপ করুন।', ' button in your browser toolbar.')}
+              {t(lang, ' বাটনে ট্যাপ করুন।', ' button.')}
             </div>
           </li>
           <li className="flex items-start gap-3">
-            <span className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-semibold text-[#116530] shrink-0">
+            <span className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-semibold text-[#116530] shrink-0 text-sm">
               2
             </span>
             <div className="pt-0.5">
-              {t(lang, 'নিচে স্ক্রল করে ', 'Scroll down and choose ')}
+              {t(lang, 'তালিকা থেকে নিচে স্ক্রল করে ', 'Scroll down the menu and select ')}
               <span className="inline-flex items-center gap-1 font-semibold text-[#116530]">
                 <PlusSquare className="w-4 h-4 inline" />
-                {t(lang, 'Add to Home Screen', 'Add to Home Screen')}
+                {t(lang, "'Add to Home Screen'", "'Add to Home Screen'")}
               </span>
-              {t(lang, ' নির্বাচন করুন।', '.')}
+              {t(lang, ' সিলেক্ট করুন।', '.')}
             </div>
           </li>
           <li className="flex items-start gap-3">
-            <span className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-semibold text-[#116530] shrink-0">
+            <span className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center font-semibold text-[#116530] shrink-0 text-sm">
               3
             </span>
             <div className="pt-0.5">
               {t(
                 lang,
-                'উপরের ডানপাশে "Add" চাপলেই আপনার হোম স্ক্রিনে COC 86 আইকন যুক্ত হয়ে যাবে।',
-                'Tap "Add" in the top corner to place COC 86 on your home screen.'
+                'উপরের ডানপাশে "Add" ট্যাপ করলেই হোম স্ক্রিনে COC 86 আইকন যুক্ত হয়ে যাবে।',
+                'Tap "Add" in the top-right corner to place COC 86 on your home screen.'
               )}
             </div>
           </li>

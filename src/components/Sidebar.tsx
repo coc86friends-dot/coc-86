@@ -36,6 +36,7 @@ interface SidebarProps {
   unreadNotices: number;
   adminUnreadCount?: number;
   notificationsEnabled: boolean;
+  isInstalled?: boolean;
   onNavigate: (page: PageId, creativeTab?: CreativeCategory) => void;
   onCloseMobile: () => void;
   onInstallClick: () => void;
@@ -60,6 +61,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   unreadNotices,
   adminUnreadCount = 0,
   notificationsEnabled,
+  isInstalled = false,
   onNavigate,
   onCloseMobile,
   onInstallClick,
@@ -330,7 +332,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {!isCollapsed && <span className="truncate">{t(lang, 'অ্যাপ আপডেট / ক্যাশ ক্লিয়ার', 'Update / Clear Cache')}</span>}
         </button>
 
-        {!isCollapsed && (
+        {!isCollapsed && isSignedIn && !isInstalled && (
           <button
             onClick={onInstallClick}
             className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-full text-[13px] font-medium text-[#B84919] bg-[#FFF4ED] border border-[#FDBA8C] hover:bg-[#FFE9D9] transition-colors cursor-pointer"
