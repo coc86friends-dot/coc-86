@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Menu,
   PanelLeftClose,
@@ -198,9 +198,14 @@ function MainApp() {
   const isOnline = useOnlineStatus();
   const [showInstallBanner, setShowInstallBanner] = useState(false);
   const [showIOSModal, setShowIOSModal] = useState(false);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(
-    () => typeof Notification !== 'undefined' && Notification.permission === 'granted'
-  );
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+    if (typeof Notification === 'undefined') return false;
+    return Notification.permission === 'granted';
+  });
+  const [focusPendingToken, setFocusPendingToken] = useState(0);
+  const seenPendingIdsRef = useRef<Set<string> | null>(null);
+  const langRef = useRef<Language>(lang);
+  langRef.current = lang;
   const [unreadNotices, setUnreadNotices] = useState(2);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -576,15 +581,90 @@ function MainApp() {
         }
       );
       unsubs.push(unsubNotifs);
+      const unsubPending = onSnapshot(
+        query(collection(db, 'members'), where('approvalStatus', '==', 'pending')),
+        (snap) => {
+          const currentIds = new Set(snap.docs.map((d) => d.id));
+          if (seenPendingIdsRef.current === null) {
+            seenPendingIdsRef.current = currentIds;
+            return;
+          }
+
+          snap.docChanges().forEach((change) => {
+            if (change.type !== 'added') return;
+            const docId = change.doc.id;
+            if (seenPendingIdsRef.current?.has(docId)) return;
+            const data = change.doc.data() as Partial<MemberProfile>;
+            const currentLang = langRef.current;
+            const applicantName =
+              currentLang === 'bn'
+                ? data.fullNameBn || data.fullNameEn || 'একজন নতুন বন্ধু'
+                : data.fullNameEn || data.fullNameBn || 'A new batchmate';
+
+            const notifTitle =
+              currentLang === 'bn' ? 'নতুন নিবন্ধন আবেদন' : 'New Registration Request';
+            const notifBody =
+              currentLang === 'bn'
+                ? `${applicantName} নিবন্ধনের আবেদন করেছেন। অনুমোদন করতে ক্লিক করুন।`
+                : `${applicantName} submitted a registration request. Click to review.`;
+
+            setUnreadNotices((prev) => prev + 1);
+            showToast(`🔔 ${notifTitle}: ${applicantName}`);
+
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              try {
+                const n = new Notification(notifTitle, {
+                  body: notifBody,
+                  icon: '/pwa-192x192.png',
+                  tag: `pending-reg-${docId}`,
+                });
+                n.onclick = () => {
+                  window.focus();
+                  setActivePage('admin');
+                  setFocusPendingToken((prev) => prev + 1);
+                  n.close();
+                };
+              } catch {
+                // Fallback for mobile browsers that require ServiceWorkerRegistration.showNotification
+                if ('serviceWorker' in navigator) {
+                  navigator.serviceWorker
+                    .getRegistration()
+                    .then((reg) => {
+                      if (reg) {
+                        return reg.showNotification(notifTitle, {
+                          body: notifBody,
+                          icon: '/pwa-192x192.png',
+                          tag: `pending-reg-${docId}`,
+                        });
+                      }
+                      return undefined;
+                    })
+                    .catch(() => {
+                      // ignore unsupported notification errors
+                    });
+                }
+              }
+            }
+          });
+
+          seenPendingIdsRef.current = currentIds;
+        },
+        (err) => {
+          console.error('Pending registrations snapshot error:', err);
+        }
+      );
+      unsubs.push(unsubPending);
     } else {
       setAdminNotifications([]);
+      seenPendingIdsRef.current = null;
     }
 
     return () => {
       active = false;
+      seenPendingIdsRef.current = null;
       unsubs.forEach((fn) => fn());
     };
-  }, [authReady, user, realIsApproved, realIsAdmin]);
+  }, [authReady, user, realIsApproved, realIsAdmin, showToast]);
 
   // Helper to persist exact live approved member count in public non-PII stats/public
   const syncPublicMemberCount = useCallback(
@@ -625,6 +705,96 @@ function MainApp() {
   const liveApprovedMemberCount = effectiveCanViewPrivate
     ? members.filter((m) => m.approvalStatus === 'approved').length
     : publicApprovedCount;
+  const pendingMembersCount = realIsAdmin
+    ? members.filter((m) => m.approvalStatus === 'pending').length
+    : 0;
+
+  const persistNotificationPreference = useCallback(
+    async (enabled: boolean, permission: NotificationPermission | 'unsupported') => {
+      try {
+        localStorage.setItem('coc86_notifications_enabled', enabled ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      if (!user) return;
+      try {
+        await setDoc(
+          doc(db, 'userPreferences', user.uid),
+          {
+            notificationsEnabled: enabled,
+            notificationPermission: permission,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } catch {
+        // gracefully ignore if offline or rules pending deploy
+      }
+    },
+    [user]
+  );
+
+  // Sync notification state with actual browser Notification.permission + localStorage + Firestore across login/logout
+  useEffect(() => {
+    const syncPermissionState = () => {
+      if (typeof Notification === 'undefined') {
+        setNotificationsEnabled(false);
+        return;
+      }
+      const perm = Notification.permission;
+      if (perm === 'granted') {
+        setNotificationsEnabled(true);
+        try {
+          localStorage.setItem('coc86_notifications_enabled', '1');
+        } catch {
+          // ignore storage errors
+        }
+      } else {
+        setNotificationsEnabled(false);
+        try {
+          localStorage.setItem('coc86_notifications_enabled', '0');
+        } catch {
+          // ignore storage errors
+        }
+      }
+    };
+
+    syncPermissionState();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncPermissionState();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [user]);
+
+  useEffect(() => {
+    if (!authReady || !user || typeof Notification === 'undefined') return;
+    let cancelled = false;
+    (async () => {
+      const perm = Notification.permission;
+      if (perm === 'granted') {
+        try {
+          const snap = await getDoc(doc(db, 'userPreferences', user.uid));
+          if (cancelled) return;
+          const data = snap.exists() ? (snap.data() as { notificationsEnabled?: boolean }) : null;
+          if (!data || data.notificationsEnabled !== true) {
+            await persistNotificationPreference(true, 'granted');
+          }
+        } catch {
+          // ignore read failure
+        }
+      } else if (perm === 'denied') {
+        try {
+          await persistNotificationPreference(false, 'denied');
+        } catch {
+          // ignore
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, persistNotificationPreference]);
 
   const mapAuthError = (err: unknown): string => {
     const code = (err as { code?: string })?.code || '';
@@ -1663,18 +1833,56 @@ function MainApp() {
     }
   };
 
+  const handleGoToPendingApprovals = useCallback(() => {
+    if (!realIsAdmin) return;
+    setActivePage('admin');
+    setFocusPendingToken((prev) => prev + 1);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [realIsAdmin]);
+
   const handleEnableNotifications = async () => {
     setUnreadNotices(0);
     if (typeof Notification === 'undefined') {
       showToast(t(lang, 'এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়।', 'Notifications are not supported in this browser.'));
       return;
     }
+
+    const currentPermission = Notification.permission;
+    if (currentPermission === 'granted') {
+      setNotificationsEnabled(true);
+      await persistNotificationPreference(true, 'granted');
+      showToast(
+        t(
+          lang,
+          'আপনার নোটিফিকেশন ইতিমধ্যে অন (চালু) আছে।',
+          'Your notifications are already enabled.'
+        )
+      );
+      return;
+    }
+
+    if (currentPermission === 'denied') {
+      setNotificationsEnabled(false);
+      await persistNotificationPreference(false, 'denied');
+      showToast(
+        t(
+          lang,
+          'ব্রাউজার সেটিংস থেকে নোটিফিকেশন ব্লক করা আছে। অনুগ্রহ করে অ্যাড্রেস বারের সেটিংস থেকে Allow করুন।',
+          'Notifications are blocked in your browser settings. Please allow them from site settings.'
+        )
+      );
+      return;
+    }
+
     try {
       const permission = await Notification.requestPermission();
       if (permission === 'granted') {
         setNotificationsEnabled(true);
+        await persistNotificationPreference(true, 'granted');
         showToast(t(lang, 'নোটিফিকেশন সফলভাবে চালু হয়েছে।', 'Notifications enabled.'));
       } else {
+        setNotificationsEnabled(false);
+        await persistNotificationPreference(false, permission);
         showToast(t(lang, 'নোটিফিকেশন অনুমতি দেওয়া হয়নি।', 'Notification permission was declined.'));
       }
     } catch {
@@ -1822,6 +2030,8 @@ function MainApp() {
                     : myExistingProfile.fullNameEn
                   : user?.displayName || ''
               }
+              pendingMembersCount={pendingMembersCount}
+              onGoToPendingApprovals={handleGoToPendingApprovals}
               onNavigate={handleNavigate}
               onEmailSignIn={handleEmailSignIn}
               onGoogleSignIn={handleSignIn}
@@ -1989,6 +2199,7 @@ function MainApp() {
               onDeleteNotice={handleDeleteNotice}
               onSaveConfig={handleSaveConfig}
               onSeedToFirestore={handleSeedToFirestore}
+              focusPendingToken={focusPendingToken}
             />
           )}
         </main>

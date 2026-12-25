@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   X,
@@ -70,6 +70,7 @@ interface AdminPageProps {
   onDeleteNotice: (id: string) => Promise<void>;
   onSaveConfig: (config: SiteConfig) => Promise<void>;
   onSeedToFirestore?: () => Promise<void>;
+  focusPendingToken?: number;
 }
 
 type AdminTab = 'members' | 'formConfig' | 'notifications' | 'notices' | 'settings';
@@ -95,8 +96,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onDeleteNotice,
   onSaveConfig,
   onSeedToFirestore,
+  focusPendingToken = 0,
 }) => {
   const [tab, setTab] = useState<AdminTab>('members');
+
+  useEffect(() => {
+    if (focusPendingToken <= 0) return;
+    setTab('members');
+    const timer = setTimeout(() => {
+      const el = document.getElementById('pending-approvals-section');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [focusPendingToken]);
   const [noticeTitleBn, setNoticeTitleBn] = useState('');
   const [noticeTitleEn, setNoticeTitleEn] = useState('');
   const [noticeBodyBn, setNoticeBodyBn] = useState('');
@@ -689,7 +703,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'members' && (
         <div className="space-y-8">
           {/* Pending Approvals */}
-          <section className="space-y-4">
+          <section id="pending-approvals-section" className="space-y-4 scroll-mt-20">
             <h2 className="font-display text-2xl font-semibold text-[#0F172A]">
               {t(lang, 'অনুমোদনের অপেক্ষায়', 'Pending Approvals')} ({pending.length})
             </h2>

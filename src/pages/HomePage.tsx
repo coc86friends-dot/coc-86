@@ -10,6 +10,7 @@ import {
   UserCircle2,
   Clock,
   LogOut,
+  BellRing,
 } from 'lucide-react';
 import {
   BuiltInOptionalFieldKey,
@@ -43,6 +44,8 @@ interface HomePageProps {
   isAdmin: boolean;
   isSystemSuperAdmin?: boolean;
   userDisplayName?: string;
+  pendingMembersCount?: number;
+  onGoToPendingApprovals?: () => void;
   onNavigate: (page: PageId) => void;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
   onGoogleSignIn: () => Promise<void>;
@@ -76,6 +79,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   isAdmin,
   isSystemSuperAdmin = false,
   userDisplayName,
+  pendingMembersCount = 0,
+  onGoToPendingApprovals,
   onNavigate,
   onEmailSignIn,
   onGoogleSignIn,
@@ -88,6 +93,41 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <div className="space-y-8 pb-16">
+      {/* 0. High-Visibility Admin Pending Registrations Alert Banner */}
+      {isSignedIn && isAdmin && pendingMembersCount > 0 && (
+        <button
+          type="button"
+          onClick={() => (onGoToPendingApprovals ? onGoToPendingApprovals() : onNavigate('admin'))}
+          className="w-full text-left rounded-2xl bg-gradient-to-r from-[#FFF7ED] via-[#FFEDD5] to-[#FEF3C7] border-2 border-[#D95D24] px-5 py-4 shadow-md hover:shadow-lg transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <span className="w-11 h-11 rounded-full bg-[#D95D24] text-white flex items-center justify-center shrink-0 shadow-sm">
+              <BellRing className="w-5 h-5 animate-pulse" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-base sm:text-lg font-bold text-[#7C2D12] leading-snug">
+                {t(
+                  lang,
+                  `🔔 ${localizeNumber(pendingMembersCount, lang)}টি নতুন নিবন্ধন অনুমোদনের অপেক্ষায় আছে — অনুমোদন করুন`,
+                  `🔔 ${pendingMembersCount} new registration${pendingMembersCount === 1 ? '' : 's'} awaiting approval — Approve Now`
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-[#9A3412] mt-0.5">
+                {t(
+                  lang,
+                  'ক্লিক করে সরাসরি অ্যাডমিন প্যানেলের পেন্ডিং অনুমোদন তালিকায় যান।',
+                  'Click to open the Pending Approvals list in the Admin Panel.'
+                )}
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#D95D24] group-hover:bg-[#B84919] text-white text-sm font-semibold transition-colors shrink-0 whitespace-nowrap">
+            {t(lang, 'অনুমোদন করুন', 'Review Now')}
+            <ArrowRight className="w-4 h-4" />
+          </span>
+        </button>
+      )}
+
       {/* 1. Deep Collegiate Navy Blue Hero Banner */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F294A] via-[#153566] to-[#1E3A8A] text-white shadow-sm border border-[#0F294A]/20">
         {/* Lower-section campus photo anchored to bottom with seamless top fade into card background */}

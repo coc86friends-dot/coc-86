@@ -17,6 +17,7 @@ import {
   LogOut,
   LogIn,
   Lock,
+  CheckCircle2,
 } from 'lucide-react';
 import { CreativeCategory, Language, PageId } from '../types';
 import { t } from '../utils/translations';
@@ -307,7 +308,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title={t(lang, 'মোবাইল নোটিফিকেশন চালু করুন', 'Enable Mobile Notifications')}
         >
           <span className="flex items-center gap-2 min-w-0">
-            <Bell className="w-4 h-4 shrink-0" />
+            {notificationsEnabled ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#86EFAC]" />
+            ) : (
+              <Bell className="w-4 h-4 shrink-0" />
+            )}
             {!isCollapsed && (
               <span className="truncate">
                 {notificationsEnabled

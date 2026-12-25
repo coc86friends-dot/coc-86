@@ -368,6 +368,17 @@ service cloud.firestore {
       allow delete: if isValidId(notifId) && isAdmin();
     }
 
+    // Per-user notification preferences (Owner read/write only)
+    match /userPreferences/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isValidId(uid) && isSignedIn() && request.auth.uid == uid &&
+        incoming().keys().hasAll(['notificationsEnabled', 'updatedAt']) &&
+        incoming().keys().hasOnly(['notificationsEnabled', 'notificationPermission', 'updatedAt']) &&
+        incoming().notificationsEnabled is bool &&
+        isOptStr(incoming(), 'notificationPermission', 32) &&
+        incoming().updatedAt == request.time;
+    }
+
     // Public non-PII live stats counter (exact approved member count without exposing member PII)
     match /stats/{statId} {
       allow get: if statId == 'public';
