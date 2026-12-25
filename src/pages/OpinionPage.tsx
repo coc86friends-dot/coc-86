@@ -47,6 +47,8 @@ interface OpinionPageProps {
   onDeleteTopic: (id: string) => Promise<void>;
   onAddMessage: (topicId: string, text: string) => Promise<void>;
   onDeleteMessage: (messageId: string) => Promise<void>;
+  focusTopicId?: string | null;
+  focusTopicToken?: number;
 }
 
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -100,6 +102,8 @@ export const OpinionPage: React.FC<OpinionPageProps> = ({
   onDeleteTopic,
   onAddMessage,
   onDeleteMessage,
+  focusTopicId,
+  focusTopicToken,
 }) => {
   // Sort topics newest first so the latest topic appears first & auto-selects
   const sortedTopics = useMemo(
@@ -110,7 +114,7 @@ export const OpinionPage: React.FC<OpinionPageProps> = ({
     [topics]
   );
 
-  const [selectedTopicId, setSelectedTopicId] = useState<string>('');
+  const [selectedTopicId, setSelectedTopicId] = useState<string>(() => focusTopicId || '');
   const [messageText, setMessageText] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
 
@@ -133,6 +137,18 @@ export const OpinionPage: React.FC<OpinionPageProps> = ({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const titleTranslateRef = useRef<{ source: string; promise: Promise<string> } | null>(null);
+  const lastHandledFocusTokenRef = useRef<number>(0);
+
+  // Jump directly to a topic when opened from a notification bell item
+  useEffect(() => {
+    if (!focusTopicId || !focusTopicToken) return;
+    if (focusTopicToken === lastHandledFocusTokenRef.current) return;
+    const exists = sortedTopics.some((tp) => tp.id === focusTopicId);
+    if (exists) {
+      setSelectedTopicId(focusTopicId);
+      lastHandledFocusTokenRef.current = focusTopicToken;
+    }
+  }, [focusTopicId, focusTopicToken, sortedTopics]);
 
   // Auto-select latest topic by default, or recover if selected topic was deleted
   useEffect(() => {

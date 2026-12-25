@@ -4,6 +4,7 @@ import {
   Bell,
   Calendar,
   Megaphone,
+  MessageSquare,
   Palette,
   Plus,
   UserPlus,
@@ -11,20 +12,33 @@ import {
   ArrowRight,
   Pin,
 } from 'lucide-react';
-import { CreativeWork, Language, MemberProfile, NoticeItem, PageId } from '../types';
+import {
+  CreativeWork,
+  Language,
+  MemberProfile,
+  NoticeItem,
+  OpinionMessage,
+  OpinionTopic,
+  PageId,
+} from '../types';
 import { t } from '../utils/translations';
 
 interface NotificationBellProps {
   lang: Language;
   isAdmin: boolean;
+  currentUid: string;
   notices: NoticeItem[];
   creativeWorks: CreativeWork[];
+  opinionTopics: OpinionTopic[];
+  opinionMessages: OpinionMessage[];
+  members: MemberProfile[];
   pendingMembers: MemberProfile[];
   lastReadAt: number;
   onMarkAsRead: () => void;
   onNavigate: (page: PageId) => void;
   onGoToPendingApprovals: () => void;
   onGoToPostNotice: () => void;
+  onGoToOpinionTopic: (topicId: string) => void;
 }
 
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -40,10 +54,34 @@ function getTimestampMs(iso?: string, fallbackId?: string): number {
     if (!Number.isNaN(parsed) && parsed > 0) return parsed;
   }
   if (fallbackId) {
-    const match = fallbackId.match(/(\d{13})$/);
+    const match = fallbackId.match(/(\d{13})/);
     if (match) return Number(match[1]);
   }
   return 0;
+}
+
+function formatNotificationTime(tsMs: number, lang: Language): string {
+  if (!tsMs) return t(lang, 'এখনই', 'Just now');
+  const d = new Date(tsMs);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+
+  const timeStr = d.toLocaleTimeString(lang === 'bn' ? 'bn-BD' : 'en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  if (sameDay) {
+    return `${t(lang, 'আজ', 'Today')}, ${timeStr}`;
+  }
+  const dateStr = d.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-GB', {
+    day: 'numeric',
+    month: 'short',
+  });
+  return `${dateStr}, ${timeStr}`;
 }
 
 function getCategoryLabel(cat: NoticeItem['category'], lang: Language): string {
@@ -62,14 +100,19 @@ function getCategoryLabel(cat: NoticeItem['category'], lang: Language): string {
 export const NotificationBell: React.FC<NotificationBellProps> = ({
   lang,
   isAdmin,
+  currentUid,
   notices,
   creativeWorks,
+  opinionTopics,
+  opinionMessages,
+  members,
   pendingMembers,
   lastReadAt,
   onMarkAsRead,
   onNavigate,
   onGoToPendingApprovals,
   onGoToPostNotice,
+  onGoToOpinionTopic,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [selectedNotice, setSelectedNotice] = useState<NoticeItem | null>(null);
@@ -82,12 +125,37 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     [notices]
   );
 
-  // Build unified feed items sorted newest-first (notices + creative works)
+  // Fast topic & live nickname lookup maps for Opinion notifications
+  const topicById = useMemo(() => {
+    const map = new Map<string, OpinionTopic>();
+    for (const tp of opinionTopics) {
+      map.set(tp.id, tp);
+    }
+    return map;
+  }, [opinionTopics]);
+
+  const memberNicknameByUid = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of members) {
+      const display =
+        m.nickname?.trim() ||
+        (lang === 'bn' ? m.fullNameBn || m.fullNameEn : m.fullNameEn || m.fullNameBn) ||
+        '';
+      if (m.ownerUid && display) {
+        map.set(m.ownerUid, display);
+      }
+    }
+    return map;
+  }, [members, lang]);
+
+  // Build unified feed items sorted newest-first (notices + creative works + opinion topics/messages)
   type FeedEntry =
     | { kind: 'notice'; id: string; timestamp: number; data: NoticeItem }
-    | { kind: 'work'; id: string; timestamp: number; data: CreativeWork };
+    | { kind: 'work'; id: string; timestamp: number; data: CreativeWork }
+    | { kind: 'opinion_topic'; id: string; timestamp: number; data: OpinionTopic }
+    | { kind: 'opinion_message'; id: string; timestamp: number; data: OpinionMessage; topic: OpinionTopic };
 
-  const feedItems = useMemo<FeedEntry[]>(() => {
+  const allFeedItems = useMemo<FeedEntry[]>(() => {
     const entries: FeedEntry[] = [];
     for (const n of activeNotices) {
       entries.push({
@@ -105,21 +173,44 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         data: w,
       });
     }
+    for (const tp of opinionTopics) {
+      if (currentUid && tp.authorUid === currentUid) continue;
+      entries.push({
+        kind: 'opinion_topic',
+        id: `opinion-topic-${tp.id}`,
+        timestamp: getTimestampMs(tp.createdAt, tp.id),
+        data: tp,
+      });
+    }
+    for (const msg of opinionMessages) {
+      if (currentUid && msg.authorUid === currentUid) continue;
+      const parentTopic = topicById.get(msg.topicId);
+      if (!parentTopic) continue;
+      entries.push({
+        kind: 'opinion_message',
+        id: `opinion-msg-${msg.id}`,
+        timestamp: getTimestampMs(msg.createdAt, msg.id),
+        data: msg,
+        topic: parentTopic,
+      });
+    }
     entries.sort((a, b) => b.timestamp - a.timestamp);
-    return entries.slice(0, 30);
-  }, [activeNotices, creativeWorks]);
+    return entries;
+  }, [activeNotices, creativeWorks, opinionTopics, opinionMessages, topicById, currentUid]);
+
+  const feedItems = useMemo(() => allFeedItems.slice(0, 40), [allFeedItems]);
 
   // Compute unread count (pending approvals are always counted for admins until reviewed)
   const unreadCount = useMemo(() => {
     let count = 0;
-    for (const item of feedItems) {
+    for (const item of allFeedItems) {
       if (item.timestamp > lastReadAt) count += 1;
     }
     if (isAdmin) {
       count += pendingMembers.length;
     }
     return count;
-  }, [feedItems, lastReadAt, isAdmin, pendingMembers.length]);
+  }, [allFeedItems, lastReadAt, isAdmin, pendingMembers.length]);
 
   // Close dropdown on outside click (desktop)
   useEffect(() => {
@@ -302,6 +393,99 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                             <p className="text-xs text-slate-600 mt-0.5 line-clamp-2 leading-snug">
                               {t(lang, n.bodyBn, n.bodyEn)}
                             </p>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    if (entry.kind === 'opinion_message') {
+                      const msg = entry.data;
+                      const tp = entry.topic;
+                      const authorName =
+                        memberNicknameByUid.get(msg.authorUid) ||
+                        msg.authorNickname ||
+                        msg.authorFullName ||
+                        t(lang, 'একজন বন্ধু', 'A batchmate');
+                      const topicTitle = t(lang, tp.titleBn, tp.titleEn);
+                      const timeStr = formatNotificationTime(entry.timestamp, lang);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onGoToOpinionTopic(tp.id);
+                          }}
+                          className="w-full text-left px-4 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-sky-50 border border-sky-200 text-[#0369A1] flex items-center justify-center shrink-0 mt-0.5">
+                            <MessageSquare className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <span className="text-[#0369A1] font-semibold">
+                                {t(lang, 'মতামত', 'Opinion')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{timeStr}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
+                              {t(
+                                lang,
+                                `${authorName} '${topicTitle}' বিষয়ে একটি মতামত দিয়েছেন`,
+                                `${authorName} shared an opinion on '${topicTitle}'`
+                              )}
+                            </p>
+                            <p className="text-xs text-slate-600 mt-0.5 line-clamp-2 leading-snug break-words">
+                              {msg.text}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    if (entry.kind === 'opinion_topic') {
+                      const tp = entry.data;
+                      const authorName =
+                        memberNicknameByUid.get(tp.authorUid) ||
+                        tp.authorName ||
+                        t(lang, 'একজন বন্ধু', 'A batchmate');
+                      const topicTitle = t(lang, tp.titleBn, tp.titleEn);
+                      const descPreview = t(lang, tp.descriptionBn || '', tp.descriptionEn || '');
+                      const timeStr = formatNotificationTime(entry.timestamp, lang);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onGoToOpinionTopic(tp.id);
+                          }}
+                          className="w-full text-left px-4 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-teal-50 border border-teal-200 text-[#0F766E] flex items-center justify-center shrink-0 mt-0.5">
+                            <MessageSquare className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <span className="text-[#0F766E] font-semibold">
+                                {t(lang, 'নতুন আলোচনার বিষয়', 'New Topic')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{timeStr}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
+                              {t(
+                                lang,
+                                `${authorName} নতুন আলোচনার বিষয় যোগ করেছেন: '${topicTitle}'`,
+                                `${authorName} added a new discussion topic: '${topicTitle}'`
+                              )}
+                            </p>
+                            {descPreview && (
+                              <p className="text-xs text-slate-600 mt-0.5 line-clamp-1 leading-snug">
+                                {descPreview}
+                              </p>
+                            )}
                           </div>
                         </button>
                       );

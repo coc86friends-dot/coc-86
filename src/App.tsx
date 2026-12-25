@@ -223,6 +223,8 @@ function MainApp() {
   });
   const [focusPendingToken, setFocusPendingToken] = useState(0);
   const [focusNoticesToken, setFocusNoticesToken] = useState(0);
+  const [focusOpinionTopicId, setFocusOpinionTopicId] = useState<string | null>(null);
+  const [focusOpinionTopicToken, setFocusOpinionTopicToken] = useState(0);
   const seenPendingIdsRef = useRef<Set<string> | null>(null);
   const ensuredPendingUidRef = useRef<string | null>(null);
   const langRef = useRef<Language>(lang);
@@ -1050,6 +1052,13 @@ function MainApp() {
       // gracefully ignore offline / rules propagation errors
     });
   }, [user]);
+
+  const handleGoToOpinionTopic = useCallback((topicId: string) => {
+    setFocusOpinionTopicId(topicId);
+    setFocusOpinionTopicToken((prev) => prev + 1);
+    setActivePage('opinion');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const persistNotificationPreference = useCallback(
     async (enabled: boolean, permission: NotificationPermission | 'unsupported') => {
@@ -2752,14 +2761,19 @@ function MainApp() {
               <NotificationBell
                 lang={lang}
                 isAdmin={realIsAdmin}
+                currentUid={user.uid}
                 notices={notices}
                 creativeWorks={creativeWorks}
+                opinionTopics={opinionTopics}
+                opinionMessages={opinionMessages}
+                members={members}
                 pendingMembers={pendingMembersList}
                 lastReadAt={lastReadNotificationsAt}
                 onMarkAsRead={handleMarkNotificationsPanelRead}
                 onNavigate={handleNavigate}
                 onGoToPendingApprovals={handleGoToPendingApprovals}
                 onGoToPostNotice={handleGoToPostNotice}
+                onGoToOpinionTopic={handleGoToOpinionTopic}
               />
             )}
             <button
@@ -2934,6 +2948,8 @@ function MainApp() {
               onDeleteTopic={handleDeleteOpinionTopic}
               onAddMessage={handleAddOpinionMessage}
               onDeleteMessage={handleDeleteOpinionMessage}
+              focusTopicId={focusOpinionTopicId}
+              focusTopicToken={focusOpinionTopicToken}
             />
           )}
 
