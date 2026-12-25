@@ -210,13 +210,15 @@ service cloud.firestore {
 
     function isValidPhotoAlbum(data) {
       return data.keys().hasAll(['titleEn', 'titleBn', 'year', 'driveUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['titleEn', 'titleBn', 'descriptionEn', 'descriptionBn', 'year', 'driveUrl', 'coverImage', 'photoCount', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['titleEn', 'titleBn', 'descriptionEn', 'descriptionBn', 'year', 'eventDate', 'driveUrl', 'photoUrls', 'coverImage', 'photoCount', 'authorUid', 'createdAt', 'updatedAt']) &&
         isStr(data.titleEn, 1, 200) &&
         isStr(data.titleBn, 1, 200) &&
         isOptStr(data, 'descriptionEn', 2000) &&
         isOptStr(data, 'descriptionBn', 2000) &&
         isStr(data.year, 1, 20) &&
-        isStr(data.driveUrl, 1, 1000) &&
+        isOptStr(data, 'eventDate', 30) &&
+        isStr(data.driveUrl, 0, 1000) &&
+        (!('photoUrls' in data) || (data.photoUrls is list && data.photoUrls.size() <= 200)) &&
         isOptStr(data, 'coverImage', 1000) &&
         (!('photoCount' in data) || (data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 10000)) &&
         isValidId(data.authorUid) &&
@@ -409,13 +411,13 @@ service cloud.firestore {
       allow delete: if isValidId(friendId) && isAdmin();
     }
 
-    // Private Google Drive Photo Gallery (Locked to approved members & admins)
+    // Private Google Drive Photo Gallery (Locked to approved members & admins; approved members can add/manage own albums)
     match /photoAlbums/{albumId} {
       allow get: if isValidId(albumId) && (isApprovedMember() || isAdmin());
       allow list: if isApprovedMember() || isAdmin();
-      allow create: if isValidId(albumId) && isValidPhotoAlbum(incoming()) && isAdmin() && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(albumId) && isValidPhotoAlbum(incoming()) && isAdmin() && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(albumId) && isAdmin();
+      allow create: if isValidId(albumId) && isValidPhotoAlbum(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(albumId) && isValidPhotoAlbum(incoming()) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(albumId) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid));
     }
 
     // Private Google Drive Video Gallery (Locked to approved members & admins)

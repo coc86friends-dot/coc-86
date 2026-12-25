@@ -166,7 +166,9 @@ export interface PhotoAlbum {
   descriptionEn?: string;
   descriptionBn?: string;
   year: string;
+  eventDate?: string;
   driveUrl: string;
+  photoUrls?: string[];
   coverImage?: string;
   photoCount?: number;
   authorUid: string;

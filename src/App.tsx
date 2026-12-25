@@ -1576,7 +1576,7 @@ function MainApp() {
   ) => {
     const id = `alb-${Date.now()}`;
     const item: PhotoAlbum = { id, authorUid: user?.uid || 'preview-admin', ...data };
-    if (user && realIsAdmin) {
+    if (user && effectiveCanViewPrivate) {
       try {
         await setDoc(doc(db, 'photoAlbums', id), {
           ...data,
@@ -1596,8 +1596,36 @@ function MainApp() {
     showToast(t(lang, 'ফটো অ্যালবাম যুক্ত হয়েছে।', 'Photo album added.'));
   };
 
+  const handleUpdateAlbum = async (
+    id: string,
+    data: Omit<PhotoAlbum, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const target = photoAlbums.find((a) => a.id === id);
+    if (user && effectiveCanViewPrivate) {
+      const canEdit = realIsAdmin || target?.authorUid === user.uid;
+      if (canEdit) {
+        try {
+          await updateDoc(doc(db, 'photoAlbums', id), {
+            ...data,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `photoAlbums/${id}`);
+        }
+      }
+    }
+    setPhotoAlbums((prev) => {
+      const next = prev.map((a) => (a.id === id ? { ...a, ...data } : a));
+      writeLocal({ photoAlbums: next });
+      return next;
+    });
+    showToast(t(lang, 'ফটো অ্যালবাম আপডেট হয়েছে।', 'Photo album updated.'));
+  };
+
   const handleDeleteAlbum = async (id: string) => {
-    if (user && realIsAdmin) {
+    const target = photoAlbums.find((a) => a.id === id);
+    const canDelete = realIsAdmin || (Boolean(user) && target?.authorUid === user?.uid);
+    if (user && canDelete) {
       try {
         await deleteDoc(doc(db, 'photoAlbums', id));
       } catch {
@@ -2098,9 +2126,11 @@ function MainApp() {
               canViewPrivate={effectiveCanViewPrivate}
               isAdmin={effectiveIsAdmin}
               isSignedIn={!!user}
+              currentUid={user?.uid}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
               onAddAlbum={handleAddAlbum}
+              onUpdateAlbum={handleUpdateAlbum}
               onDeleteAlbum={handleDeleteAlbum}
             />
           )}
