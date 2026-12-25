@@ -681,7 +681,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                       <div
                         key={field.id}
                         className={
-                          field.builtInKey === 'designation'
+                          field.builtInKey === 'designation' ||
+                          field.type === 'textarea' ||
+                          value.includes('\n')
                             ? 'sm:col-span-2 lg:col-span-3'
                             : undefined
                         }
@@ -689,7 +691,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                         <dt className="text-slate-500">
                           {t(lang, field.labelBn, field.labelEn)}
                         </dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900">
+                        <dd className="mt-0.5 text-base font-medium text-slate-900 whitespace-pre-line break-words">
                           {value}
                         </dd>
                       </div>

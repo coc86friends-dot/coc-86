@@ -269,9 +269,9 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 </div>
 
                 <dl className="mt-5 space-y-2 text-[15px] text-slate-700 border-t border-slate-100 pt-4">
-                  <div className="flex items-center gap-2.5">
-                    <Briefcase className="w-4 h-4 text-slate-400 shrink-0" />
-                    <span className="truncate">
+                  <div className="flex items-start gap-2.5">
+                    <Briefcase className="w-4 h-4 text-slate-400 shrink-0 mt-1" />
+                    <span className="whitespace-pre-line break-words">
                       {getProfessionLabel(m.profession, lang, professions)}
                       {(() => {
                         if (hiddenSet.has('designation')) return '';
@@ -447,13 +447,17 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                         <div
                           key={field.id}
                           className={
-                            field.builtInKey === 'designation' ? 'sm:col-span-2' : undefined
+                            field.builtInKey === 'designation' ||
+                            field.type === 'textarea' ||
+                            value.includes('\n')
+                              ? 'sm:col-span-2'
+                              : undefined
                           }
                         >
                           <dt className="text-slate-500">
                             {t(lang, field.labelBn, field.labelEn)}
                           </dt>
-                          <dd className="font-medium text-slate-900 mt-0.5">
+                          <dd className="font-medium text-slate-900 mt-0.5 whitespace-pre-line break-words">
                             {value}
                           </dd>
                         </div>

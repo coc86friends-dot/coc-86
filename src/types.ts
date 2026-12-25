@@ -16,7 +16,7 @@ export interface ProfessionOption {
   bn: string;
 }
 
-export type CustomFieldType = 'text' | 'number' | 'date';
+export type CustomFieldType = 'text' | 'textarea' | 'number' | 'date';
 
 export interface CustomProfileField {
   id: string;

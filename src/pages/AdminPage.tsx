@@ -943,6 +943,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className="w-full px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm"
                   >
                     <option value="text">{t(lang, 'টেক্সট (Text)', 'Text')}</option>
+                    <option value="textarea">
+                      {t(lang, 'একাধিক লাইন / অনুচ্ছেদ (Multi-line Text)', 'Multi-line Text')}
+                    </option>
                     <option value="number">{t(lang, 'সংখ্যা (Number)', 'Number')}</option>
                     <option value="date">{t(lang, 'তারিখ (Date)', 'Date')}</option>
                   </select>
@@ -1064,6 +1067,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                       className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium"
                                     >
                                       <option value="text">{t(lang, 'টেক্সট (Text)', 'Text')}</option>
+                                      <option value="textarea">
+                                        {t(
+                                          lang,
+                                          'একাধিক লাইন / অনুচ্ছেদ (Multi-line Text)',
+                                          'Multi-line Text'
+                                        )}
+                                      </option>
                                       <option value="number">{t(lang, 'সংখ্যা (Number)', 'Number')}</option>
                                       <option value="date">{t(lang, 'তারিখ (Date)', 'Date')}</option>
                                     </select>
@@ -1132,7 +1142,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                     </span>
                                   ) : (
                                     <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[#0F294A]/10 text-[#0F294A]">
-                                      {field.type}
+                                      {field.type === 'textarea'
+                                        ? t(lang, 'একাধিক লাইন', 'Multi-line')
+                                        : field.type}
                                     </span>
                                   )}
                                 </div>
