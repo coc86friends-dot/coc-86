@@ -198,7 +198,7 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
     >
       {/* Card Header */}
       <div className="px-6 pt-6 pb-4 md:px-8 border-b border-slate-100">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col gap-4">
           <div>
             <h2 className="font-display text-2xl font-bold text-[#0F294A]">
               {t(lang, 'পোর্টালে লগইন করুন', 'Login to Portal')}
@@ -216,7 +216,7 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
           <div
             role="tablist"
             aria-label="Portal authentication tabs"
-            className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200 shrink-0"
+            className="w-full grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200"
           >
             <button
               type="button"
@@ -227,13 +227,13 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
                 setForgotMode(false);
                 setError(null);
               }}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'login'
                   ? 'bg-[#0F294A] text-white shadow-sm'
                   : 'text-slate-700 hover:text-[#0F294A]'
               }`}
             >
-              <LogIn className="w-4 h-4" />
+              <LogIn className="w-4 h-4 shrink-0" />
               {t(lang, 'লগইন', 'Login')}
             </button>
             <button
@@ -244,13 +244,13 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
                 setTab('register');
                 setError(null);
               }}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 tab === 'register'
                   ? 'bg-[#0F294A] text-white shadow-sm'
                   : 'text-slate-700 hover:text-[#0F294A]'
               }`}
             >
-              <UserPlus className="w-4 h-4" />
+              <UserPlus className="w-4 h-4 shrink-0" />
               {t(lang, 'নিবন্ধন', 'Register')}
             </button>
           </div>
