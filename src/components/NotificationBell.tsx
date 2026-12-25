@@ -109,20 +109,17 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     return entries.slice(0, 30);
   }, [activeNotices, creativeWorks]);
 
-  // Compute unread count since lastReadAt
+  // Compute unread count (pending approvals are always counted for admins until reviewed)
   const unreadCount = useMemo(() => {
     let count = 0;
     for (const item of feedItems) {
       if (item.timestamp > lastReadAt) count += 1;
     }
     if (isAdmin) {
-      for (const m of pendingMembers) {
-        const ts = getTimestampMs(m.createdAt, m.id);
-        if (ts > lastReadAt || ts === 0) count += 1;
-      }
+      count += pendingMembers.length;
     }
     return count;
-  }, [feedItems, lastReadAt, isAdmin, pendingMembers]);
+  }, [feedItems, lastReadAt, isAdmin, pendingMembers.length]);
 
   // Close dropdown on outside click (desktop)
   useEffect(() => {

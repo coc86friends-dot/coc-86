@@ -225,8 +225,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     null
   );
 
-  const pending = members.filter((m) => m.approvalStatus === 'pending');
-  const approved = members.filter((m) => m.approvalStatus === 'approved');
+  const pending = members.filter((m) => {
+    const statusStr = String(m.approvalStatus || m.status || '').toLowerCase();
+    if (statusStr === 'rejected' || statusStr === 'approved' || m.approved === true) return false;
+    return statusStr === 'pending' || m.approved === false;
+  });
+  const approved = members.filter((m) => {
+    const statusStr = String(m.approvalStatus || m.status || '').toLowerCase();
+    return statusStr === 'approved' || m.approved === true;
+  });
   const unreadNotifs = notifications.filter((n) => !n.read).length;
 
   const handleConfirmDeleteMember = async () => {

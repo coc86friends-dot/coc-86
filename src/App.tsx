@@ -141,6 +141,49 @@ function filterRealMembers(list: MemberProfile[]): MemberProfile[] {
   return list.filter((m) => !m.isSample && !isSystemSuperAdminEmail(m.email));
 }
 
+function isPendingRegistration(raw: Partial<MemberProfile>): boolean {
+  const statusStr = String(raw.approvalStatus || raw.status || '').toLowerCase();
+  if (statusStr === 'rejected' || statusStr === 'approved' || raw.approved === true) {
+    return false;
+  }
+  return statusStr === 'pending' || raw.approved === false;
+}
+
+function playNotificationChime(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const playTone = (freq: number, start: number, duration: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.14, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + duration);
+    };
+
+    playTone(587.33, now, 0.18);
+    playTone(880, now + 0.15, 0.28);
+    window.setTimeout(() => {
+      ctx.close().catch(() => {
+        // ignore close errors
+      });
+    }, 600);
+  } catch {
+    // ignore autoplay / audio context restrictions
+  }
+}
+
 function computeNextMemberCode(list: MemberProfile[]): string {
   let maxNum = 0;
   for (const m of filterRealMembers(list)) {
@@ -351,7 +394,7 @@ function MainApp() {
     };
   }, []);
 
-  // Load public collections from Firestore & keep notices/creativeWorks live for the Notification Bell
+  // Load public collections from Firestore & keep creativeWorks live
   useEffect(() => {
     let active = true;
     async function loadPublic() {
@@ -369,26 +412,6 @@ function MainApp() {
       }
     }
     loadPublic();
-
-    const unsubNotices = onSnapshot(
-      query(collection(db, 'notices'), limit(50)),
-      (snap) => {
-        if (!active || snap.empty) return;
-        const list = snap.docs.map((d) => {
-          const raw = d.data() as Record<string, unknown>;
-          return {
-            ...(raw as Omit<NoticeItem, 'id'>),
-            id: d.id,
-            createdAt: toIsoTimestamp(raw.createdAt),
-            updatedAt: toIsoTimestamp(raw.updatedAt),
-          };
-        });
-        setNotices(list);
-      },
-      () => {
-        // ignore cold-start errors
-      }
-    );
 
     const unsubWorks = onSnapshot(
       query(collection(db, 'creativeWorks'), limit(100)),
@@ -412,10 +435,36 @@ function MainApp() {
 
     return () => {
       active = false;
-      unsubNotices();
       unsubWorks();
     };
   }, []);
+
+  // Live internal notices strictly for approved members & admins (blocked for pending users)
+  useEffect(() => {
+    if (!authReady || !user || (!realIsApproved && !realIsAdmin)) {
+      return;
+    }
+    const unsubNotices = onSnapshot(
+      query(collection(db, 'notices'), limit(50)),
+      (snap) => {
+        if (snap.empty) return;
+        const list = snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            ...(raw as Omit<NoticeItem, 'id'>),
+            id: d.id,
+            createdAt: toIsoTimestamp(raw.createdAt),
+            updatedAt: toIsoTimestamp(raw.updatedAt),
+          };
+        });
+        setNotices(list);
+      },
+      () => {
+        // ignore errors
+      }
+    );
+    return () => unsubNotices();
+  }, [authReady, user, realIsApproved, realIsAdmin]);
 
   // Real-time dynamic professions & custom optional profile fields (appSettings/formConfig)
   useEffect(() => {
@@ -545,6 +594,70 @@ function MainApp() {
           });
           setMembers(realOnly);
           setMembersLoaded(true);
+
+          // For Admins: detect ALL unapproved registrations (approved === false OR status/approvalStatus === 'pending', excluding rejected)
+          if (realIsAdmin) {
+            const pendingNow = realOnly.filter((m) => isPendingRegistration(m));
+            const currentPendingIds = new Set(pendingNow.map((m) => m.id));
+            if (seenPendingIdsRef.current === null) {
+              seenPendingIdsRef.current = currentPendingIds;
+            } else {
+              pendingNow.forEach((pendingMember) => {
+                if (seenPendingIdsRef.current?.has(pendingMember.id)) return;
+                const currentLang = langRef.current;
+                const applicantName =
+                  currentLang === 'bn'
+                    ? pendingMember.fullNameBn || pendingMember.fullNameEn || 'একজন নতুন বন্ধু'
+                    : pendingMember.fullNameEn || pendingMember.fullNameBn || 'A new batchmate';
+
+                const notifTitle =
+                  currentLang === 'bn' ? 'নতুন নিবন্ধন আবেদন' : 'New Registration Request';
+                const notifBody =
+                  currentLang === 'bn'
+                    ? `${applicantName} নিবন্ধনের আবেদন করেছেন। অনুমোদন করতে ক্লিক করুন।`
+                    : `${applicantName} submitted a registration request. Click to review.`;
+
+                setUnreadNotices((prev) => prev + 1);
+                showToast(`🔔 ${notifTitle}: ${applicantName}`);
+                playNotificationChime();
+
+                if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                  try {
+                    const n = new Notification(notifTitle, {
+                      body: notifBody,
+                      icon: '/pwa-192x192.png',
+                      tag: `pending-reg-${pendingMember.id}`,
+                    });
+                    n.onclick = () => {
+                      window.focus();
+                      setActivePage('admin');
+                      setFocusPendingToken((prev) => prev + 1);
+                      n.close();
+                    };
+                  } catch {
+                    if ('serviceWorker' in navigator) {
+                      navigator.serviceWorker
+                        .getRegistration()
+                        .then((reg) => {
+                          if (reg) {
+                            return reg.showNotification(notifTitle, {
+                              body: notifBody,
+                              icon: '/pwa-192x192.png',
+                              tag: `pending-reg-${pendingMember.id}`,
+                            });
+                          }
+                          return undefined;
+                        })
+                        .catch(() => {
+                          // ignore unsupported notification errors
+                        });
+                    }
+                  }
+                }
+              });
+              seenPendingIdsRef.current = currentPendingIds;
+            }
+          }
         },
         (err) => {
           console.error('Members snapshot error:', err);
@@ -619,79 +732,6 @@ function MainApp() {
         }
       );
       unsubs.push(unsubNotifs);
-      const unsubPending = onSnapshot(
-        query(collection(db, 'members'), where('approvalStatus', '==', 'pending')),
-        (snap) => {
-          const currentIds = new Set(snap.docs.map((d) => d.id));
-          if (seenPendingIdsRef.current === null) {
-            seenPendingIdsRef.current = currentIds;
-            return;
-          }
-
-          snap.docChanges().forEach((change) => {
-            if (change.type !== 'added') return;
-            const docId = change.doc.id;
-            if (seenPendingIdsRef.current?.has(docId)) return;
-            const data = change.doc.data() as Partial<MemberProfile>;
-            const currentLang = langRef.current;
-            const applicantName =
-              currentLang === 'bn'
-                ? data.fullNameBn || data.fullNameEn || 'একজন নতুন বন্ধু'
-                : data.fullNameEn || data.fullNameBn || 'A new batchmate';
-
-            const notifTitle =
-              currentLang === 'bn' ? 'নতুন নিবন্ধন আবেদন' : 'New Registration Request';
-            const notifBody =
-              currentLang === 'bn'
-                ? `${applicantName} নিবন্ধনের আবেদন করেছেন। অনুমোদন করতে ক্লিক করুন।`
-                : `${applicantName} submitted a registration request. Click to review.`;
-
-            setUnreadNotices((prev) => prev + 1);
-            showToast(`🔔 ${notifTitle}: ${applicantName}`);
-
-            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-              try {
-                const n = new Notification(notifTitle, {
-                  body: notifBody,
-                  icon: '/pwa-192x192.png',
-                  tag: `pending-reg-${docId}`,
-                });
-                n.onclick = () => {
-                  window.focus();
-                  setActivePage('admin');
-                  setFocusPendingToken((prev) => prev + 1);
-                  n.close();
-                };
-              } catch {
-                // Fallback for mobile browsers that require ServiceWorkerRegistration.showNotification
-                if ('serviceWorker' in navigator) {
-                  navigator.serviceWorker
-                    .getRegistration()
-                    .then((reg) => {
-                      if (reg) {
-                        return reg.showNotification(notifTitle, {
-                          body: notifBody,
-                          icon: '/pwa-192x192.png',
-                          tag: `pending-reg-${docId}`,
-                        });
-                      }
-                      return undefined;
-                    })
-                    .catch(() => {
-                      // ignore unsupported notification errors
-                    });
-                }
-              }
-            }
-          });
-
-          seenPendingIdsRef.current = currentIds;
-        },
-        (err) => {
-          console.error('Pending registrations snapshot error:', err);
-        }
-      );
-      unsubs.push(unsubPending);
     } else {
       setAdminNotifications([]);
       seenPendingIdsRef.current = null;
@@ -744,7 +784,7 @@ function MainApp() {
     ? members.filter((m) => m.approvalStatus === 'approved').length
     : publicApprovedCount;
   const pendingMembersList = realIsAdmin
-    ? members.filter((m) => m.approvalStatus === 'pending')
+    ? members.filter((m) => isPendingRegistration(m))
     : [];
   const pendingMembersCount = pendingMembersList.length;
 
@@ -2158,9 +2198,9 @@ function MainApp() {
             </button>
           </div>
 
-          {/* Right: Notification Bell (logged-in users) + Language Toggle */}
+          {/* Right: Notification Bell (approved members & admins only) + Language Toggle */}
           <div className="flex items-center gap-2.5 shrink-0">
-            {user && (
+            {user && effectiveCanViewPrivate && (
               <NotificationBell
                 lang={lang}
                 isAdmin={realIsAdmin}

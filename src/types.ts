@@ -110,6 +110,8 @@ export interface MemberProfile {
   customFields?: Record<string, string>;
   customFieldsEn?: Record<string, string>;
   approvalStatus: ApprovalStatus;
+  status?: string;
+  approved?: boolean;
   role: MemberRole;
   memberCode?: string;
   isSample?: boolean;
