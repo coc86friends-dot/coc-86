@@ -54,6 +54,7 @@ interface AdminPageProps {
   lang: Language;
   members: MemberProfile[];
   pendingMembers?: MemberProfile[];
+  approvedMembers?: MemberProfile[];
   notifications: AdminNotification[];
   notices: NoticeItem[];
   siteConfig: SiteConfig;
@@ -88,6 +89,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   lang,
   members,
   pendingMembers,
+  approvedMembers,
   notifications,
   notices,
   siteConfig,
@@ -229,7 +231,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   );
 
   const pending = pendingMembers ?? members.filter((m) => isPendingRegistration(m));
-  const approved = members.filter((m) => isApprovedRegistration(m));
+  const approved = approvedMembers ?? members.filter((m) => isApprovedRegistration(m));
   const unreadNotifs = notifications.filter((n) => !n.read).length;
 
   const handleConfirmDeleteMember = async () => {

@@ -104,10 +104,14 @@ service cloud.firestore {
 
     function isValidApprovedGate(data) {
       return data.keys().hasAll(['approvedAt', 'approvedBy']) &&
-        data.keys().hasOnly(['approvedAt', 'approvedBy', 'fullNameEn']) &&
+        data.keys().hasOnly(['approvedAt', 'approvedBy', 'ownerUid', 'memberId', 'email', 'fullNameEn', 'fullNameBn']) &&
         data.approvedAt == request.time &&
         data.approvedBy == request.auth.uid &&
-        isOptStr(data, 'fullNameEn', 150);
+        isOptStr(data, 'ownerUid', 128) &&
+        isOptStr(data, 'memberId', 128) &&
+        isOptStr(data, 'email', 200) &&
+        isOptStr(data, 'fullNameEn', 150) &&
+        isOptStr(data, 'fullNameBn', 150);
     }
 
     function isValidMember(data) {

@@ -7,6 +7,69 @@ export interface MemberStatusLike {
   isApproved?: boolean;
 }
 
+export interface ApprovedRosterSets {
+  ids: Set<string>;
+  emails: Set<string>;
+}
+
+/**
+ * Checks whether a member matches any entry in the `approvedMembers` collection
+ * by doc ID, ownerUid, memberId (`mem-{ownerUid}`), or lowercased email.
+ */
+export function isMemberInApprovedRoster(
+  raw: Partial<MemberProfile>,
+  approvedRoster?: ApprovedRosterSets
+): boolean {
+  if (!approvedRoster) return false;
+  if (raw.ownerUid && approvedRoster.ids.has(raw.ownerUid)) return true;
+  if (raw.id && approvedRoster.ids.has(raw.id)) return true;
+  if (raw.ownerUid && approvedRoster.ids.has(`mem-${raw.ownerUid}`)) return true;
+  const email = (raw.email || '').trim().toLowerCase();
+  if (email && email !== '—' && approvedRoster.emails.has(email)) return true;
+  return false;
+}
+
+/**
+ * Exact pending detection comparing `members` against `approvedMembers`:
+ * Returns true if the record is NOT in `approvedMembers` and its status is NOT 'approved' or 'rejected'.
+ */
+export function isPendingAgainstApproved(
+  raw: Partial<MemberProfile>,
+  approvedRoster?: ApprovedRosterSets
+): boolean {
+  const statusStr = String(raw.approvalStatus || raw.status || '').trim().toLowerCase();
+  if (
+    statusStr === 'rejected' ||
+    statusStr === 'approved' ||
+    raw.approved === true ||
+    raw.isApproved === true
+  ) {
+    return false;
+  }
+  if (isMemberInApprovedRoster(raw, approvedRoster)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Exact approved detection comparing `members` against `approvedMembers`:
+ * Returns true if NOT rejected and either present in `approvedMembers` or marked approved.
+ */
+export function isApprovedAgainstApproved(
+  raw: Partial<MemberProfile>,
+  approvedRoster?: ApprovedRosterSets
+): boolean {
+  const statusStr = String(raw.approvalStatus || raw.status || '').trim().toLowerCase();
+  if (statusStr === 'rejected') return false;
+  if (isMemberInApprovedRoster(raw, approvedRoster)) return true;
+  return (
+    statusStr === 'approved' ||
+    raw.approved === true ||
+    raw.isApproved === true
+  );
+}
+
 /**
  * Single source of truth for detecting any pending/unapproved registration
  * across both `members` and `users` collections.

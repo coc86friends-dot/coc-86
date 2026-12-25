@@ -65,7 +65,10 @@ import {
 } from './data/seedData';
 import { DEFAULT_FORM_CONFIG, t } from './utils/translations';
 import {
+  ApprovedRosterSets,
+  isApprovedAgainstApproved,
   isApprovedRegistration,
+  isPendingAgainstApproved,
   isPendingRegistration,
   normalizeUserDocToMemberProfile,
 } from './utils/memberStatus';
@@ -183,6 +186,10 @@ function MainApp() {
   );
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [userDocs, setUserDocs] = useState<MemberProfile[]>([]);
+  const [approvedRoster, setApprovedRoster] = useState<ApprovedRosterSets>(() => ({
+    ids: new Set<string>(),
+    emails: new Set<string>(),
+  }));
   const [membersLoaded, setMembersLoaded] = useState(false);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>([]);
   const [publicApprovedCount, setPublicApprovedCount] = useState<number>(0);
@@ -592,6 +599,34 @@ function MainApp() {
     }
 
     if (realIsAdmin) {
+      // Flat parallel listener on `approvedMembers` so pending list matches members vs approvedMembers exactly
+      const unsubApprovedList = onSnapshot(
+        collection(db, 'approvedMembers'),
+        (snap) => {
+          const ids = new Set<string>();
+          const emails = new Set<string>();
+          snap.docs.forEach((d) => {
+            ids.add(d.id);
+            const raw = d.data() as Record<string, unknown>;
+            if (typeof raw.ownerUid === 'string' && raw.ownerUid.trim()) {
+              ids.add(raw.ownerUid.trim());
+            }
+            if (typeof raw.memberId === 'string' && raw.memberId.trim()) {
+              ids.add(raw.memberId.trim());
+            }
+            if (typeof raw.email === 'string' && raw.email.trim()) {
+              emails.add(raw.email.trim().toLowerCase());
+            }
+          });
+          setApprovedRoster({ ids, emails });
+        },
+        (err) => {
+          console.error('approvedMembers list snapshot error:', err);
+          setApprovedRoster({ ids: new Set<string>(), emails: new Set<string>() });
+        }
+      );
+      unsubs.push(unsubApprovedList);
+
       // Flat parallel listener on `users` so Google Sign-In & legacy user docs never go unseen
       const unsubUsers = onSnapshot(
         collection(db, 'users'),
@@ -638,6 +673,7 @@ function MainApp() {
       );
       unsubs.push(unsubNotifs);
     } else {
+      setApprovedRoster({ ids: new Set<string>(), emails: new Set<string>() });
       setUserDocs([]);
       setAdminNotifications([]);
       seenPendingIdsRef.current = null;
@@ -649,27 +685,26 @@ function MainApp() {
     };
   }, [authReady, user, realIsApproved, realIsAdmin]);
 
-  // Unified pending list computed cleanly via useMemo from BOTH `members` and `users`
+  // Unified pending list comparing `members` directly against `approvedMembers` (plus any unlinked pending `users` doc)
   const pendingMembersList = useMemo(() => {
     if (!realIsAdmin) return [];
     const byOwnerUid = new Map<string, MemberProfile>();
     const finalizedOwnerUids = new Set<string>();
 
-    // First process authoritative `members` docs
+    // First process authoritative `members` docs against `approvedMembers`
     for (const m of members) {
-      if (isPendingRegistration(m)) {
+      if (isPendingAgainstApproved(m, approvedRoster)) {
         byOwnerUid.set(m.ownerUid, m);
       } else {
-        // Explicitly approved or rejected in `members`
         finalizedOwnerUids.add(m.ownerUid);
       }
     }
 
-    // Then include any pending `users/{uid}` docs not yet present/finalized in `members`
+    // Then include any pending `users/{uid}` docs not yet present/finalized in `members` or `approvedMembers`
     for (const u of userDocs) {
       if (finalizedOwnerUids.has(u.ownerUid)) continue;
       if (byOwnerUid.has(u.ownerUid)) continue;
-      if (isPendingRegistration(u)) {
+      if (isPendingAgainstApproved(u, approvedRoster) && isPendingRegistration(u)) {
         byOwnerUid.set(u.ownerUid, u);
       }
     }
@@ -679,7 +714,14 @@ function MainApp() {
       const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return tb - ta;
     });
-  }, [realIsAdmin, members, userDocs]);
+  }, [realIsAdmin, members, userDocs, approvedRoster]);
+
+  const approvedMembersList = useMemo(() => {
+    if (!realIsAdmin && !realIsApproved) return [];
+    return members.filter((m) =>
+      realIsAdmin ? isApprovedAgainstApproved(m, approvedRoster) : isApprovedRegistration(m)
+    );
+  }, [realIsAdmin, realIsApproved, members, approvedRoster]);
 
   const pendingMembersCount = pendingMembersList.length;
 
@@ -872,11 +914,11 @@ function MainApp() {
   // Keep stats/public automatically aligned whenever an Admin has loaded live members
   useEffect(() => {
     if (!realIsAdmin || !membersLoaded) return;
-    const realApprovedCount = members.filter((m) => isApprovedRegistration(m)).length;
+    const realApprovedCount = approvedMembersList.length;
     if (realApprovedCount !== publicApprovedCount) {
       syncPublicMemberCount(realApprovedCount);
     }
-  }, [realIsAdmin, membersLoaded, members, publicApprovedCount, syncPublicMemberCount]);
+  }, [realIsAdmin, membersLoaded, approvedMembersList.length, publicApprovedCount, syncPublicMemberCount]);
 
   // Strict access control — unlocked only for approved members & admins
   const isSystemSuperAdmin = isSystemSuperAdminEmail(user?.email);
@@ -890,7 +932,7 @@ function MainApp() {
     ? adminNotifications.filter((n) => !n.read).length
     : 0;
   const liveApprovedMemberCount = effectiveCanViewPrivate
-    ? members.filter((m) => isApprovedRegistration(m)).length
+    ? approvedMembersList.length
     : publicApprovedCount;
 
   // Load per-user lastReadNotificationsAt from localStorage & Firestore
@@ -1714,11 +1756,15 @@ function MainApp() {
         console.error('Could not sync users doc on approve:', userSyncErr);
       }
 
-      // Grant immediate access via approvedMembers gate
+      // Grant immediate access via approvedMembers gate (storing ID + email for reliable matching)
       await setDoc(doc(db, 'approvedMembers', target.ownerUid), {
         approvedAt: serverTimestamp(),
         approvedBy: user.uid,
+        ownerUid: target.ownerUid,
+        memberId: memberDocId,
+        email: target.email && target.email !== '—' ? target.email.trim().toLowerCase() : '',
         fullNameEn: target.fullNameEn,
+        fullNameBn: target.fullNameBn,
       });
 
       if (shouldPromoteSuperAdmin && target.ownerUid !== user.uid) {
@@ -2674,6 +2720,7 @@ function MainApp() {
               lang={lang}
               members={members}
               pendingMembers={pendingMembersList}
+              approvedMembers={approvedMembersList}
               notifications={adminNotifications}
               notices={notices}
               siteConfig={siteConfig}
