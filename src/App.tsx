@@ -2059,6 +2059,8 @@ function MainApp() {
                   : user?.displayName || ''
               }
               pendingMembersCount={pendingMembersCount}
+              photoAlbums={photoAlbums}
+              onSaveConfig={handleSaveConfig}
               onGoToPendingApprovals={handleGoToPendingApprovals}
               onNavigate={handleNavigate}
               onEmailSignIn={handleEmailSignIn}

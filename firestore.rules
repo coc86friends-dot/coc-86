@@ -71,11 +71,12 @@ service cloud.firestore {
           'facebookGroupUrl', 'whatsappGroupUrl', 'updatedAt', 'updatedBy'
         ]) &&
         data.keys().hasOnly([
-          'logoUrl', 'historyTitleEn', 'historyTitleBn', 'historyBodyEn', 'historyBodyBn',
+          'logoUrl', 'storyBannerUrl', 'historyTitleEn', 'historyTitleBn', 'historyBodyEn', 'historyBodyBn',
           'timelineItems', 'logoTitleEn', 'logoTitleBn', 'logoBodyEn', 'logoBodyBn',
           'facebookGroupUrl', 'whatsappGroupUrl', 'updatedAt', 'updatedBy'
         ]) &&
         isOptStr(data, 'logoUrl', 1000) &&
+        isOptStr(data, 'storyBannerUrl', 1000) &&
         isStr(data.historyTitleEn, 1, 200) &&
         isStr(data.historyTitleBn, 1, 200) &&
         isStr(data.historyBodyEn, 1, 15000) &&

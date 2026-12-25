@@ -68,6 +68,7 @@ export interface TimelineEntry {
 
 export interface SiteConfig {
   logoUrl?: string;
+  storyBannerUrl?: string;
   historyTitleEn: string;
   historyTitleBn: string;
   historyBodyEn: string;
