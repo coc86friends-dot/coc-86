@@ -45,7 +45,7 @@ function formatLocalizedDigits(val: string | number, lang: Language): string {
 
 function getDriveFileId(rawUrl: string): string | null {
   if (!rawUrl || !rawUrl.includes('drive.google.com')) return null;
-  const fileMatch = rawUrl.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  const fileMatch = rawUrl.match(/\/(?:file\/)?d\/([a-zA-Z0-9_-]+)/);
   if (fileMatch) return fileMatch[1];
   const openIdMatch = rawUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
   if (openIdMatch) return openIdMatch[1];
@@ -54,7 +54,7 @@ function getDriveFileId(rawUrl: string): string | null {
 
 function getBookPreviewUrl(rawUrl: string): string {
   const id = getDriveFileId(rawUrl);
-  if (id) return `https://drive.google.com/file/d/${id}/view`;
+  if (id) return `https://drive.google.com/file/d/${id}/preview`;
   return rawUrl;
 }
 
@@ -241,6 +241,7 @@ export const CreativeWorksPage: React.FC<CreativeWorksPageProps> = ({
 }) => {
   const [showModal, setShowModal] = useState(false);
   const [editingWork, setEditingWork] = useState<CreativeWork | null>(null);
+  const [previewWork, setPreviewWork] = useState<CreativeWork | null>(null);
   const [deletingWork, setDeletingWork] = useState<CreativeWork | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [search, setSearch] = useState('');
@@ -248,6 +249,15 @@ export const CreativeWorksPage: React.FC<CreativeWorksPageProps> = ({
   const [reorderingBusy, setReorderingBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [localToast, setLocalToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!previewWork) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewWork(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewWork]);
 
   // Modal Form State
   const [category, setCategory] = useState<CreativeCategory>(activeTab);
@@ -970,15 +980,14 @@ export const CreativeWorksPage: React.FC<CreativeWorksPageProps> = ({
                     </span>
                   ) : work.category === 'book' ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <a
-                        href={getBookPreviewUrl(work.externalUrl)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold transition-colors"
+                      <button
+                        type="button"
+                        onClick={() => setPreviewWork(work)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold transition-colors cursor-pointer"
                       >
                         <BookOpen className="w-4 h-4 shrink-0" />
                         <span>{t(lang, 'প্রিভিউ / পড়ুন', 'Preview / Read')}</span>
-                      </a>
+                      </button>
                       <a
                         href={getBookDownloadUrl(work.externalUrl)}
                         target="_blank"
@@ -1072,6 +1081,72 @@ export const CreativeWorksPage: React.FC<CreativeWorksPageProps> = ({
       {localToast && (
         <div className="fixed bottom-5 right-5 z-[60] bg-[#0F294A] text-white px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium">
           {localToast}
+        </div>
+      )}
+
+      {/* In-App Full-Screen PDF / Book Preview Modal */}
+      {previewWork && (
+        <div
+          className="fixed inset-0 z-[70] flex flex-col bg-slate-950/90 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            lang === 'bn'
+              ? previewWork.titleBn || previewWork.titleEn
+              : previewWork.titleEn || previewWork.titleBn
+          }
+        >
+          <div className="flex flex-col w-full h-full max-w-6xl mx-auto bg-white sm:rounded-2xl overflow-hidden shadow-2xl border border-slate-200/20">
+            <div className="px-4 sm:px-6 py-3.5 bg-[#0F294A] text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <h2 className="font-display text-base sm:text-lg font-bold text-white truncate">
+                  {lang === 'bn'
+                    ? previewWork.titleBn || previewWork.titleEn
+                    : previewWork.titleEn || previewWork.titleBn}
+                </h2>
+                <p className="text-xs text-slate-200/90 truncate mt-0.5">
+                  {lang === 'bn'
+                    ? previewWork.creatorNameBn || previewWork.creatorNameEn
+                    : previewWork.creatorNameEn || previewWork.creatorNameBn}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={getBookDownloadUrl(previewWork.externalUrl)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold transition-colors"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">{t(lang, 'ডাউনলোড', 'Download')}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewWork(null)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D95D24] hover:bg-[#B84919] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4 shrink-0" />
+                  <span>{t(lang, 'বন্ধ করুন', 'Close')}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="relative flex-1 w-full bg-slate-100 min-h-0">
+              <iframe
+                key={previewWork.id}
+                src={getBookPreviewUrl(previewWork.externalUrl)}
+                title={
+                  lang === 'bn'
+                    ? previewWork.titleBn || previewWork.titleEn
+                    : previewWork.titleEn || previewWork.titleBn
+                }
+                className="w-full h-full border-0 bg-white"
+                allow="autoplay; fullscreen"
+                allowFullScreen
+              />
+            </div>
+          </div>
         </div>
       )}
 
