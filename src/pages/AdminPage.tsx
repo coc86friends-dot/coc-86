@@ -18,6 +18,9 @@ import {
   AlertTriangle,
   ArrowUp,
   ArrowDown,
+  MessageCircle,
+  Copy,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   AdminNotification,
@@ -32,8 +35,11 @@ import {
   SiteConfig,
 } from '../types';
 import {
+  APPROVAL_WHATSAPP_MESSAGE,
   BUILT_IN_OPTIONAL_FIELDS,
+  formatWhatsAppLink,
   getOrderedOptionalFields,
+  normalizeWhatsAppDigits,
   requestSmartTranslation,
   t,
   UnifiedOptionalField,
@@ -109,6 +115,56 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [editingMember, setEditingMember] = useState<MemberProfile | null>(null);
   const [deletingMember, setDeletingMember] = useState<MemberProfile | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [whatsappPromptMember, setWhatsappPromptMember] = useState<MemberProfile | null>(null);
+  const [copiedWelcome, setCopiedWelcome] = useState(false);
+
+  const openWhatsAppPrompt = (member: MemberProfile) => {
+    setCopiedWelcome(false);
+    setWhatsappPromptMember(member);
+  };
+
+  const handleApproveClick = async (member: MemberProfile) => {
+    setApprovingId(member.id);
+    try {
+      await onApproveMember(member.id);
+      openWhatsAppPrompt(member);
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const handleCopyWelcomeMessage = async () => {
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(APPROVAL_WHATSAPP_MESSAGE);
+        copied = true;
+      }
+    } catch {
+      // fallback below
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = APPROVAL_WHATSAPP_MESSAGE;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setCopiedWelcome(true);
+      setStatusMsg(t(lang, 'স্বাগতম মেসেজ ক্লিপবোর্ডে কপি হয়েছে।', 'Welcome message copied to clipboard.'));
+      window.setTimeout(() => setCopiedWelcome(false), 2500);
+    }
+  };
 
   // Dynamic Professions Manager states
   const [newProfBn, setNewProfBn] = useState('');
@@ -660,11 +716,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() => onApproveMember(m.id)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium cursor-pointer"
+                        disabled={approvingId === m.id}
+                        onClick={() => void handleApproveClick(m)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium cursor-pointer disabled:opacity-60"
                       >
                         <Check className="w-4 h-4" />
-                        {t(lang, 'অনুমোদন', 'Approve')}
+                        {approvingId === m.id
+                          ? t(lang, 'অনুমোদন হচ্ছে...', 'Approving...')
+                          : t(lang, 'অনুমোদন করুন', 'Approve')}
                       </button>
                       <button
                         type="button"
@@ -741,6 +800,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       </td>
                       <td className="py-4 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openWhatsAppPrompt(m)}
+                            aria-label={t(lang, 'WhatsApp স্বাগতম মেসেজ', 'WhatsApp welcome message')}
+                            title={t(
+                              lang,
+                              'WhatsApp-এ স্বাগতম মেসেজ পাঠান বা কপি করুন',
+                              'Send or copy WhatsApp welcome message'
+                            )}
+                            className="inline-flex items-center justify-center p-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => setEditingMember(m)}
@@ -1591,6 +1663,91 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   ? t(lang, 'মুছে ফেলা হচ্ছে...', 'Deleting...')
                   : t(lang, 'হ্যাঁ, মুছে ফেলুন', 'Yes, Delete')}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* One-Click WhatsApp Welcome Notification Modal */}
+      {whatsappPromptMember && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 bg-[#116530] text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-200" />
+                <h3 className="font-display text-lg font-bold truncate">
+                  {whatsappPromptMember.approvalStatus === 'approved'
+                    ? t(lang, 'WhatsApp স্বাগতম মেসেজ', 'WhatsApp Welcome Message')
+                    : t(lang, 'সদস্য অনুমোদিত হয়েছে!', 'Member Approved!')}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWhatsappPromptMember(null)}
+                aria-label="Close"
+                className="p-1 rounded-lg text-white/80 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="text-sm text-slate-700">
+                <p className="font-semibold text-[#0F172A]">
+                  {whatsappPromptMember.fullNameBn} ({whatsappPromptMember.fullNameEn})
+                </p>
+                <p className="text-slate-500 tabular-nums mt-0.5">
+                  WhatsApp: +{normalizeWhatsAppDigits(whatsappPromptMember.whatsapp || '') || '—'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-sm text-slate-800 whitespace-pre-line leading-relaxed">
+                {APPROVAL_WHATSAPP_MESSAGE}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <a
+                  href={formatWhatsAppLink(
+                    whatsappPromptMember.whatsapp || '',
+                    APPROVAL_WHATSAPP_MESSAGE
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  <span>{t(lang, 'WhatsApp-এ মেসেজ পাঠান', 'Send via WhatsApp')}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyWelcomeMessage()}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  {copiedWelcome ? (
+                    <Check className="w-4 h-4 shrink-0 text-[#116530]" />
+                  ) : (
+                    <Copy className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {copiedWelcome
+                      ? t(lang, 'কপি হয়েছে!', 'Copied!')
+                      : t(lang, 'মেসেজ কপি করুন', 'Copy Message')}
+                  </span>
+                </button>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setWhatsappPromptMember(null)}
+                  className="px-4 py-2 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  {t(lang, 'বন্ধ করুন', 'Close')}
+                </button>
+              </div>
             </div>
           </div>
         </div>

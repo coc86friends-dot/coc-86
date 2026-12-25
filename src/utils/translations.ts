@@ -176,9 +176,43 @@ export function extractGoogleDriveEmbedUrl(rawUrl: string): string | null {
   return null;
 }
 
-export function formatWhatsAppLink(phone: string): string {
-  const digits = phone.replace(/[^0-9]/g, '');
-  return `https://wa.me/${digits}`;
+const BENGALI_TO_ASCII_DIGITS: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+export const APPROVAL_WHATSAPP_MESSAGE =
+  'অভিনন্দন! তুমি নিবন্ধিত হয়েছো। এখন লগইন করে পোর্টালে প্রবেশ করো এবং নিজের প্রোফাইল আরো আপডেট করো।\n* এডমিন';
+
+export function normalizeWhatsAppDigits(phone: string): string {
+  const ascii = phone.replace(/[০-৯]/g, (d) => BENGALI_TO_ASCII_DIGITS[d] ?? d);
+  let digits = ascii.replace(/[^0-9]/g, '');
+  if (digits.startsWith('00')) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith('01')) {
+    digits = `88${digits}`;
+  } else if (digits.length === 10 && digits.startsWith('1')) {
+    digits = `880${digits}`;
+  }
+  return digits;
+}
+
+export function formatWhatsAppLink(phone: string, text?: string): string {
+  const digits = normalizeWhatsAppDigits(phone);
+  const base = `https://wa.me/${digits}`;
+  if (text && text.length > 0) {
+    return `${base}?text=${encodeURIComponent(text)}`;
+  }
+  return base;
 }
 
 export function getInitials(name: string): string {
