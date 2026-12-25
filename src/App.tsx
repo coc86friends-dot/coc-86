@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Menu,
   PanelLeftClose,
@@ -64,6 +64,11 @@ import {
   INITIAL_VIDEO_ITEMS,
 } from './data/seedData';
 import { DEFAULT_FORM_CONFIG, t } from './utils/translations';
+import {
+  isApprovedRegistration,
+  isPendingRegistration,
+  normalizeUserDocToMemberProfile,
+} from './utils/memberStatus';
 import {
   clearAppCacheAndReload,
   useOnlineStatus,
@@ -141,53 +146,10 @@ function filterRealMembers(list: MemberProfile[]): MemberProfile[] {
   return list.filter((m) => !m.isSample && !isSystemSuperAdminEmail(m.email));
 }
 
-function isPendingRegistration(raw: Partial<MemberProfile>): boolean {
-  const statusStr = String(raw.approvalStatus || raw.status || '').toLowerCase();
-  if (statusStr === 'rejected' || statusStr === 'approved' || raw.approved === true) {
-    return false;
-  }
-  return statusStr === 'pending' || raw.approved === false;
-}
-
-function playNotificationChime(): void {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const playTone = (freq: number, start: number, duration: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.14, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + duration);
-    };
-
-    playTone(587.33, now, 0.18);
-    playTone(880, now + 0.15, 0.28);
-    window.setTimeout(() => {
-      ctx.close().catch(() => {
-        // ignore close errors
-      });
-    }, 600);
-  } catch {
-    // ignore autoplay / audio context restrictions
-  }
-}
-
 function computeNextMemberCode(list: MemberProfile[]): string {
   let maxNum = 0;
   for (const m of filterRealMembers(list)) {
-    if (m.approvalStatus !== 'approved' || !m.memberCode) continue;
+    if (!isApprovedRegistration(m) || !m.memberCode) continue;
     const match = m.memberCode.match(/^COC\s*(\d+)$/i);
     if (match) {
       const n = parseInt(match[1], 10);
@@ -220,6 +182,7 @@ function MainApp() {
     readLocal('notices', INITIAL_NOTICES)
   );
   const [members, setMembers] = useState<MemberProfile[]>([]);
+  const [userDocs, setUserDocs] = useState<MemberProfile[]>([]);
   const [membersLoaded, setMembersLoaded] = useState(false);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>([]);
   const [publicApprovedCount, setPublicApprovedCount] = useState<number>(0);
@@ -249,9 +212,10 @@ function MainApp() {
   const [focusPendingToken, setFocusPendingToken] = useState(0);
   const [focusNoticesToken, setFocusNoticesToken] = useState(0);
   const seenPendingIdsRef = useRef<Set<string> | null>(null);
+  const ensuredPendingUidRef = useRef<string | null>(null);
   const langRef = useRef<Language>(lang);
   langRef.current = lang;
-  const [unreadNotices, setUnreadNotices] = useState(2);
+  const [unreadNotices, setUnreadNotices] = useState(0);
   const [lastReadNotificationsAt, setLastReadNotificationsAt] = useState<number>(0);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -394,7 +358,7 @@ function MainApp() {
     };
   }, []);
 
-  // Load public collections from Firestore & keep creativeWorks live
+  // Load public collections from Firestore (creativeWorks uses its single live listener below)
   useEffect(() => {
     let active = true;
     async function loadPublic() {
@@ -413,29 +377,8 @@ function MainApp() {
     }
     loadPublic();
 
-    const unsubWorks = onSnapshot(
-      query(collection(db, 'creativeWorks'), limit(100)),
-      (snap) => {
-        if (!active || snap.empty) return;
-        const list = snap.docs.map((d) => {
-          const raw = d.data() as Record<string, unknown>;
-          return {
-            ...(raw as Omit<CreativeWork, 'id'>),
-            id: d.id,
-            createdAt: toIsoTimestamp(raw.createdAt),
-            updatedAt: toIsoTimestamp(raw.updatedAt),
-          };
-        });
-        setCreativeWorks(list);
-      },
-      () => {
-        // ignore cold-start errors
-      }
-    );
-
     return () => {
       active = false;
-      unsubWorks();
     };
   }, []);
 
@@ -561,12 +504,14 @@ function MainApp() {
     return unsub;
   }, []);
 
-  // Real-time members & admin notifications from Firestore (zero localStorage fallback)
+  // Real-time members, users (admin only), & admin notifications (flat top-level listeners, zero nesting)
   useEffect(() => {
     if (!authReady || !user) {
       setMembers([]);
+      setUserDocs([]);
       setMembersLoaded(false);
       setAdminNotifications([]);
+      seenPendingIdsRef.current = null;
       return;
     }
 
@@ -582,6 +527,7 @@ function MainApp() {
             return {
               ...(raw as Omit<MemberProfile, 'id'>),
               id: d.id,
+              sourceCollection: 'members' as const,
               createdAt: toIsoTimestamp(raw.createdAt),
               updatedAt: toIsoTimestamp(raw.updatedAt),
             };
@@ -594,70 +540,6 @@ function MainApp() {
           });
           setMembers(realOnly);
           setMembersLoaded(true);
-
-          // For Admins: detect ALL unapproved registrations (approved === false OR status/approvalStatus === 'pending', excluding rejected)
-          if (realIsAdmin) {
-            const pendingNow = realOnly.filter((m) => isPendingRegistration(m));
-            const currentPendingIds = new Set(pendingNow.map((m) => m.id));
-            if (seenPendingIdsRef.current === null) {
-              seenPendingIdsRef.current = currentPendingIds;
-            } else {
-              pendingNow.forEach((pendingMember) => {
-                if (seenPendingIdsRef.current?.has(pendingMember.id)) return;
-                const currentLang = langRef.current;
-                const applicantName =
-                  currentLang === 'bn'
-                    ? pendingMember.fullNameBn || pendingMember.fullNameEn || 'একজন নতুন বন্ধু'
-                    : pendingMember.fullNameEn || pendingMember.fullNameBn || 'A new batchmate';
-
-                const notifTitle =
-                  currentLang === 'bn' ? 'নতুন নিবন্ধন আবেদন' : 'New Registration Request';
-                const notifBody =
-                  currentLang === 'bn'
-                    ? `${applicantName} নিবন্ধনের আবেদন করেছেন। অনুমোদন করতে ক্লিক করুন।`
-                    : `${applicantName} submitted a registration request. Click to review.`;
-
-                setUnreadNotices((prev) => prev + 1);
-                showToast(`🔔 ${notifTitle}: ${applicantName}`);
-                playNotificationChime();
-
-                if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-                  try {
-                    const n = new Notification(notifTitle, {
-                      body: notifBody,
-                      icon: '/pwa-192x192.png',
-                      tag: `pending-reg-${pendingMember.id}`,
-                    });
-                    n.onclick = () => {
-                      window.focus();
-                      setActivePage('admin');
-                      setFocusPendingToken((prev) => prev + 1);
-                      n.close();
-                    };
-                  } catch {
-                    if ('serviceWorker' in navigator) {
-                      navigator.serviceWorker
-                        .getRegistration()
-                        .then((reg) => {
-                          if (reg) {
-                            return reg.showNotification(notifTitle, {
-                              body: notifBody,
-                              icon: '/pwa-192x192.png',
-                              tag: `pending-reg-${pendingMember.id}`,
-                            });
-                          }
-                          return undefined;
-                        })
-                        .catch(() => {
-                          // ignore unsupported notification errors
-                        });
-                    }
-                  }
-                }
-              });
-              seenPendingIdsRef.current = currentPendingIds;
-            }
-          }
         },
         (err) => {
           console.error('Members snapshot error:', err);
@@ -666,7 +548,7 @@ function MainApp() {
       );
       unsubs.push(unsubMembers);
 
-      // Load private photo & video galleries
+      // Load private photo & video galleries once per session
       (async () => {
         try {
           const albSnap = await getDocs(query(collection(db, 'photoAlbums'), limit(50)));
@@ -694,6 +576,7 @@ function MainApp() {
             return {
               ...(raw as Omit<MemberProfile, 'id'>),
               id: d.id,
+              sourceCollection: 'members' as const,
               createdAt: toIsoTimestamp(raw.createdAt),
               updatedAt: toIsoTimestamp(raw.updatedAt),
             };
@@ -709,6 +592,28 @@ function MainApp() {
     }
 
     if (realIsAdmin) {
+      // Flat parallel listener on `users` so Google Sign-In & legacy user docs never go unseen
+      const unsubUsers = onSnapshot(
+        collection(db, 'users'),
+        (snap) => {
+          const mappedUsers = snap.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return normalizeUserDocToMemberProfile(
+              d.id,
+              raw,
+              toIsoTimestamp(raw.createdAt),
+              toIsoTimestamp(raw.updatedAt)
+            );
+          });
+          setUserDocs(filterRealMembers(mappedUsers));
+        },
+        (err) => {
+          console.error('Users snapshot error:', err);
+          setUserDocs([]);
+        }
+      );
+      unsubs.push(unsubUsers);
+
       const unsubNotifs = onSnapshot(
         collection(db, 'notifications'),
         (snap) => {
@@ -733,16 +638,220 @@ function MainApp() {
       );
       unsubs.push(unsubNotifs);
     } else {
+      setUserDocs([]);
       setAdminNotifications([]);
       seenPendingIdsRef.current = null;
     }
 
     return () => {
       active = false;
-      seenPendingIdsRef.current = null;
       unsubs.forEach((fn) => fn());
     };
-  }, [authReady, user, realIsApproved, realIsAdmin, showToast]);
+  }, [authReady, user, realIsApproved, realIsAdmin]);
+
+  // Unified pending list computed cleanly via useMemo from BOTH `members` and `users`
+  const pendingMembersList = useMemo(() => {
+    if (!realIsAdmin) return [];
+    const byOwnerUid = new Map<string, MemberProfile>();
+    const finalizedOwnerUids = new Set<string>();
+
+    // First process authoritative `members` docs
+    for (const m of members) {
+      if (isPendingRegistration(m)) {
+        byOwnerUid.set(m.ownerUid, m);
+      } else {
+        // Explicitly approved or rejected in `members`
+        finalizedOwnerUids.add(m.ownerUid);
+      }
+    }
+
+    // Then include any pending `users/{uid}` docs not yet present/finalized in `members`
+    for (const u of userDocs) {
+      if (finalizedOwnerUids.has(u.ownerUid)) continue;
+      if (byOwnerUid.has(u.ownerUid)) continue;
+      if (isPendingRegistration(u)) {
+        byOwnerUid.set(u.ownerUid, u);
+      }
+    }
+
+    return Array.from(byOwnerUid.values()).sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return tb - ta;
+    });
+  }, [realIsAdmin, members, userDocs]);
+
+  const pendingMembersCount = pendingMembersList.length;
+
+  // Lightweight browser notification when a genuinely new pending user arrives (NO AudioContext / NO loops)
+  useEffect(() => {
+    if (!realIsAdmin || !membersLoaded) {
+      seenPendingIdsRef.current = null;
+      return;
+    }
+    const currentIds = new Set(pendingMembersList.map((m) => m.ownerUid));
+    if (seenPendingIdsRef.current === null) {
+      seenPendingIdsRef.current = currentIds;
+      return;
+    }
+    const newlyAdded = pendingMembersList.filter((m) => !seenPendingIdsRef.current?.has(m.ownerUid));
+    seenPendingIdsRef.current = currentIds;
+    if (newlyAdded.length === 0) return;
+
+    const currentLang = langRef.current;
+    const latest = newlyAdded[0];
+    const applicantName =
+      currentLang === 'bn'
+        ? latest.fullNameBn || latest.fullNameEn || 'একজন নতুন বন্ধু'
+        : latest.fullNameEn || latest.fullNameBn || 'A new batchmate';
+    const notifTitle =
+      currentLang === 'bn' ? 'নতুন নিবন্ধন আবেদন' : 'New Registration Request';
+    const notifBody =
+      currentLang === 'bn'
+        ? `${applicantName} নিবন্ধনের আবেদন করেছেন। অনুমোদন করতে ক্লিক করুন।`
+        : `${applicantName} submitted a registration request. Click to review.`;
+
+    showToast(`🔔 ${notifTitle}: ${applicantName}`);
+
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try {
+        const n = new Notification(notifTitle, {
+          body: notifBody,
+          icon: '/pwa-192x192.png',
+          tag: `pending-reg-${latest.ownerUid}`,
+        });
+        n.onclick = () => {
+          window.focus();
+          setActivePage('admin');
+          setFocusPendingToken((prev) => prev + 1);
+          n.close();
+        };
+      } catch {
+        // Ignore browsers requiring service worker notifications
+      }
+    }
+  }, [realIsAdmin, membersLoaded, pendingMembersList, showToast]);
+
+  // Helper to ensure ANY signed-in unapproved user (including Google Sign-In) has a pending record
+  const ensurePendingRecordForUser = useCallback(async (currentUser: User) => {
+    if (!currentUser.email) return;
+    if (isSystemSuperAdminEmail(currentUser.email)) return;
+
+    const uid = currentUser.uid;
+    const memId = `mem-${uid}`;
+    const rawName = (currentUser.displayName || '').trim();
+    const emailPrefix = currentUser.email.split('@')[0] || 'Member';
+    const safeName = rawName.length >= 2 ? rawName : emailPrefix.length >= 2 ? emailPrefix : 'New Member';
+    const safeNick = safeName.split(/\s+/)[0].slice(0, 40) || 'Friend';
+
+    // Ensure `users/{uid}` exists with explicit pending flags
+    try {
+      const userRef = doc(db, 'users', uid);
+      const userSnap = await getDoc(userRef);
+      if (!userSnap.exists()) {
+        await setDoc(userRef, {
+          ownerUid: uid,
+          memberId: memId,
+          email: currentUser.email,
+          displayName: safeName,
+          fullNameEn: safeName,
+          fullNameBn: safeName,
+          nickname: safeNick,
+          whatsapp: 'Pending',
+          photoUrl: currentUser.photoURL || '',
+          status: 'pending',
+          approvalStatus: 'pending',
+          approved: false,
+          isApproved: false,
+          provider: currentUser.providerData[0]?.providerId || 'google.com',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch {
+      // ignore if rules/offline prevent write temporarily
+    }
+
+    // Ensure a matching `members/mem-{uid}` pending doc exists if user has none yet
+    try {
+      const ownQuerySnap = await getDocs(
+        query(collection(db, 'members'), where('ownerUid', '==', uid), limit(1))
+      );
+      if (ownQuerySnap.empty) {
+        await setDoc(doc(db, 'members', memId), {
+          ownerUid: uid,
+          fullNameEn: safeName,
+          fullNameBn: safeName,
+          nickname: safeNick,
+          whatsapp: 'Pending',
+          email: currentUser.email,
+          bloodGroup: 'O+',
+          currentDistrict: 'Chattogram',
+          currentCountry: 'Bangladesh',
+          permanentDistrict: 'Chattogram',
+          permanentCountry: 'Bangladesh',
+          profession: 'Service Holder',
+          designation: '',
+          designationEn: '',
+          spouseName: '',
+          spouseNameEn: '',
+          sonName: '',
+          sonNameEn: '',
+          daughterName: '',
+          daughterNameEn: '',
+          photoUrl: currentUser.photoURL || '',
+          customFields: {},
+          customFieldsEn: {},
+          approvalStatus: 'pending',
+          status: 'pending',
+          approved: false,
+          isApproved: false,
+          role: 'member',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        try {
+          await setDoc(doc(db, 'notifications', `reg-${uid}-${Date.now()}`), {
+            type: 'new_registration',
+            titleBn: 'নতুন নিবন্ধন অনুমোদনের অপেক্ষায়',
+            titleEn: 'New Registration Pending Approval',
+            applicantNameBn: safeName,
+            applicantNameEn: safeName,
+            applicantEmail: currentUser.email,
+            ownerUid: uid,
+            memberId: memId,
+            read: false,
+            createdAt: serverTimestamp(),
+          });
+        } catch {
+          // non-critical admin notification doc
+        }
+      }
+    } catch {
+      // ignore if transient error
+    }
+  }, []);
+
+  // One-time check per session: if a signed-in user sees the Pending Approval screen, make sure they exist in Firestore for Admin review
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      ensuredPendingUidRef.current = null;
+      return;
+    }
+    if (realIsAdmin || realIsApproved) {
+      return;
+    }
+    if (ensuredPendingUidRef.current === user.uid) return;
+    const targetUser = user;
+    const timer = window.setTimeout(() => {
+      if (ensuredPendingUidRef.current === targetUser.uid) return;
+      ensuredPendingUidRef.current = targetUser.uid;
+      void ensurePendingRecordForUser(targetUser);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [authReady, user, realIsAdmin, realIsApproved, ensurePendingRecordForUser]);
 
   // Helper to persist exact live approved member count in public non-PII stats/public
   const syncPublicMemberCount = useCallback(
@@ -763,7 +872,7 @@ function MainApp() {
   // Keep stats/public automatically aligned whenever an Admin has loaded live members
   useEffect(() => {
     if (!realIsAdmin || !membersLoaded) return;
-    const realApprovedCount = members.filter((m) => m.approvalStatus === 'approved').length;
+    const realApprovedCount = members.filter((m) => isApprovedRegistration(m)).length;
     if (realApprovedCount !== publicApprovedCount) {
       syncPublicMemberCount(realApprovedCount);
     }
@@ -781,12 +890,8 @@ function MainApp() {
     ? adminNotifications.filter((n) => !n.read).length
     : 0;
   const liveApprovedMemberCount = effectiveCanViewPrivate
-    ? members.filter((m) => m.approvalStatus === 'approved').length
+    ? members.filter((m) => isApprovedRegistration(m)).length
     : publicApprovedCount;
-  const pendingMembersList = realIsAdmin
-    ? members.filter((m) => isPendingRegistration(m))
-    : [];
-  const pendingMembersCount = pendingMembersList.length;
 
   // Load per-user lastReadNotificationsAt from localStorage & Firestore
   useEffect(() => {
@@ -1115,6 +1220,9 @@ function MainApp() {
         customFields: payload.customFields || {},
         customFieldsEn: payload.customFieldsEn || {},
         approvalStatus: 'pending',
+        status: 'pending',
+        approved: false,
+        isApproved: false,
         role: 'member',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1129,6 +1237,33 @@ function MainApp() {
         )
       );
       throw new Error(msg);
+    }
+
+    try {
+      await setDoc(
+        doc(db, 'users', createdUser.uid),
+        {
+          ownerUid: createdUser.uid,
+          memberId: id,
+          email: payload.email,
+          displayName: payload.fullNameEn,
+          fullNameEn: payload.fullNameEn,
+          fullNameBn: payload.fullNameBn,
+          nickname: payload.nickname,
+          whatsapp: payload.whatsapp,
+          photoUrl: '',
+          status: 'pending',
+          approvalStatus: 'pending',
+          approved: false,
+          isApproved: false,
+          provider: 'password',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } catch (userErr) {
+      console.error('Could not mirror user registration status:', userErr);
     }
 
     try {
@@ -1259,6 +1394,9 @@ function MainApp() {
         customFields: data.customFields || {},
         customFieldsEn: data.customFieldsEn || {},
         approvalStatus: 'pending',
+        status: 'pending',
+        approved: false,
+        isApproved: false,
         role: 'member',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1273,6 +1411,33 @@ function MainApp() {
         )
       );
       throw new Error(msg);
+    }
+
+    try {
+      await setDoc(
+        doc(db, 'users', user.uid),
+        {
+          ownerUid: user.uid,
+          memberId: id,
+          email: data.email,
+          displayName: data.fullNameEn,
+          fullNameEn: data.fullNameEn,
+          fullNameBn: data.fullNameBn,
+          nickname: data.nickname,
+          whatsapp: data.whatsapp,
+          photoUrl: data.photoUrl || '',
+          status: 'pending',
+          approvalStatus: 'pending',
+          approved: false,
+          isApproved: false,
+          provider: user.providerData[0]?.providerId || 'google.com',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } catch (userErr) {
+      console.error('Could not mirror user registration status:', userErr);
     }
 
     try {
@@ -1470,23 +1635,86 @@ function MainApp() {
     }
   };
 
-  // Admin member actions (real-time synced with Firestore, COC 001 sequential numbering)
+  // Admin member actions (updates BOTH users/{ownerUid}, approvedMembers/{ownerUid}, and members/{id})
   const handleApproveMember = async (id: string) => {
-    const target = members.find((m) => m.id === id);
+    const target =
+      members.find((m) => m.id === id) ||
+      pendingMembersList.find((m) => m.id === id);
     if (!user || !realIsAdmin || !target) return;
 
     const assignedCode = target.memberCode || computeNextMemberCode(members);
     const isFirstRealMember = assignedCode === 'COC 001';
     const shouldPromoteSuperAdmin = isFirstRealMember && realIsSuperAdmin;
     const nextRole: MemberProfile['role'] = shouldPromoteSuperAdmin ? 'super_admin' : target.role;
+    const memberDocId = target.sourceCollection === 'users' ? `mem-${target.ownerUid}` : id;
 
     try {
-      await updateDoc(doc(db, 'members', id), {
-        approvalStatus: 'approved',
-        memberCode: assignedCode,
-        role: nextRole,
-        updatedAt: serverTimestamp(),
-      });
+      if (target.sourceCollection === 'users') {
+        const safeWhatsapp =
+          target.whatsapp && target.whatsapp.length >= 6 && target.whatsapp !== '—'
+            ? target.whatsapp
+            : 'Pending';
+        await setDoc(doc(db, 'members', memberDocId), {
+          ownerUid: target.ownerUid,
+          fullNameEn: target.fullNameEn.length >= 2 ? target.fullNameEn : 'COC 86 Member',
+          fullNameBn: target.fullNameBn.length >= 2 ? target.fullNameBn : target.fullNameEn || 'COC 86 Member',
+          nickname: target.nickname || 'Friend',
+          whatsapp: safeWhatsapp,
+          email: target.email && target.email !== '—' ? target.email : 'pending@coc86.local',
+          bloodGroup: target.bloodGroup || 'O+',
+          currentDistrict: target.currentDistrict || 'Chattogram',
+          currentCountry: target.currentCountry || 'Bangladesh',
+          permanentDistrict: target.permanentDistrict || 'Chattogram',
+          permanentCountry: target.permanentCountry || 'Bangladesh',
+          profession: target.profession || 'Service Holder',
+          photoUrl: target.photoUrl || '',
+          approvalStatus: 'approved',
+          status: 'approved',
+          approved: true,
+          isApproved: true,
+          role: nextRole,
+          memberCode: assignedCode,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const updatePayload: Record<string, unknown> = {
+          approvalStatus: 'approved',
+          status: 'approved',
+          approved: true,
+          isApproved: true,
+          memberCode: assignedCode,
+          updatedAt: serverTimestamp(),
+        };
+        if (shouldPromoteSuperAdmin && nextRole !== target.role) {
+          updatePayload.role = nextRole;
+        }
+        await updateDoc(doc(db, 'members', memberDocId), updatePayload);
+      }
+
+      // Sync the auth/user document so both collections agree
+      try {
+        await setDoc(
+          doc(db, 'users', target.ownerUid),
+          {
+            ownerUid: target.ownerUid,
+            memberId: memberDocId,
+            email: target.email && target.email !== '—' ? target.email : '',
+            fullNameEn: target.fullNameEn,
+            fullNameBn: target.fullNameBn,
+            status: 'approved',
+            approvalStatus: 'approved',
+            approved: true,
+            isApproved: true,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } catch (userSyncErr) {
+        console.error('Could not sync users doc on approve:', userSyncErr);
+      }
+
+      // Grant immediate access via approvedMembers gate
       await setDoc(doc(db, 'approvedMembers', target.ownerUid), {
         approvedAt: serverTimestamp(),
         approvedBy: user.uid,
@@ -1503,14 +1731,19 @@ function MainApp() {
         });
       }
 
-      const matchingNotifs = adminNotifications.filter((n) => n.memberId === id && !n.read);
+      const matchingNotifs = adminNotifications.filter(
+        (n) => (n.memberId === id || n.memberId === memberDocId || n.ownerUid === target.ownerUid) && !n.read
+      );
       await Promise.all(
         matchingNotifs.map((n) => updateDoc(doc(db, 'notifications', n.id), { read: true }))
       );
 
-      const nextApprovedCount = members.filter((m) =>
-        m.id === id ? true : m.approvalStatus === 'approved'
-      ).length;
+      const alreadyApprovedInMembers = members.some(
+        (m) => m.id === memberDocId && isApprovedRegistration(m)
+      );
+      const nextApprovedCount =
+        members.filter((m) => isApprovedRegistration(m)).length +
+        (alreadyApprovedInMembers ? 0 : 1);
       await syncPublicMemberCount(nextApprovedCount);
 
       showToast(
@@ -1527,25 +1760,48 @@ function MainApp() {
             )
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
+      handleFirestoreError(err, OperationType.UPDATE, `members/${memberDocId}`);
     }
   };
 
   const handleRejectMember = async (id: string) => {
-    const target = members.find((m) => m.id === id);
+    const target =
+      members.find((m) => m.id === id) ||
+      pendingMembersList.find((m) => m.id === id);
     if (!user || !realIsAdmin || !target) return;
     try {
-      await updateDoc(doc(db, 'members', id), {
-        approvalStatus: 'rejected',
-        updatedAt: serverTimestamp(),
-      });
+      if (target.sourceCollection !== 'users') {
+        await updateDoc(doc(db, 'members', id), {
+          approvalStatus: 'rejected',
+          status: 'rejected',
+          approved: false,
+          isApproved: false,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      try {
+        await setDoc(
+          doc(db, 'users', target.ownerUid),
+          {
+            ownerUid: target.ownerUid,
+            status: 'rejected',
+            approvalStatus: 'rejected',
+            approved: false,
+            isApproved: false,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } catch {
+        // ignore if missing
+      }
       try {
         await deleteDoc(doc(db, 'approvedMembers', target.ownerUid));
       } catch {
         // ignore if doc wasn't created yet
       }
       const nextApprovedCount = members.filter(
-        (m) => m.id !== id && m.approvalStatus === 'approved'
+        (m) => m.id !== id && isApprovedRegistration(m)
       ).length;
       await syncPublicMemberCount(nextApprovedCount);
     } catch (err) {
@@ -1584,11 +1840,20 @@ function MainApp() {
   };
 
   const handleDeleteMember = async (id: string) => {
-    const target = members.find((m) => m.id === id);
+    const target =
+      members.find((m) => m.id === id) ||
+      pendingMembersList.find((m) => m.id === id);
     if (!user || !realIsAdmin) return;
     try {
-      await deleteDoc(doc(db, 'members', id));
+      if (!target || target.sourceCollection !== 'users') {
+        await deleteDoc(doc(db, 'members', id));
+      }
       if (target) {
+        try {
+          await deleteDoc(doc(db, 'users', target.ownerUid));
+        } catch {
+          // ignore if missing
+        }
         try {
           await deleteDoc(doc(db, 'approvedMembers', target.ownerUid));
         } catch {
@@ -1596,7 +1861,7 @@ function MainApp() {
         }
       }
       const nextApprovedCount = members.filter(
-        (m) => m.id !== id && m.approvalStatus === 'approved'
+        (m) => m.id !== id && isApprovedRegistration(m)
       ).length;
       await syncPublicMemberCount(nextApprovedCount);
     } catch (err) {
@@ -2408,6 +2673,7 @@ function MainApp() {
             <AdminPage
               lang={lang}
               members={members}
+              pendingMembers={pendingMembersList}
               notifications={adminNotifications}
               notices={notices}
               siteConfig={siteConfig}

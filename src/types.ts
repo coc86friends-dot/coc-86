@@ -112,9 +112,11 @@ export interface MemberProfile {
   approvalStatus: ApprovalStatus;
   status?: string;
   approved?: boolean;
+  isApproved?: boolean;
   role: MemberRole;
   memberCode?: string;
   isSample?: boolean;
+  sourceCollection?: 'members' | 'users';
   createdAt?: string;
   updatedAt?: string;
 }

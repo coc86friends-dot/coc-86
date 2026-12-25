@@ -124,7 +124,7 @@ service cloud.firestore {
           'designation', 'designationEn', 'spouseName', 'spouseNameEn',
           'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl',
           'customFields', 'customFieldsEn',
-          'approvalStatus', 'role', 'memberCode', 'isSample', 'createdAt', 'updatedAt'
+          'approvalStatus', 'status', 'approved', 'isApproved', 'role', 'memberCode', 'isSample', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerUid) &&
         isStr(data.fullNameEn, 2, 150) &&
@@ -151,6 +151,9 @@ service cloud.firestore {
         (!('customFields' in data) || (data.customFields is map && data.customFields.size() <= 50)) &&
         (!('customFieldsEn' in data) || (data.customFieldsEn is map && data.customFieldsEn.size() <= 50)) &&
         data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+        (!('status' in data) || data.status in ['pending', 'approved', 'rejected']) &&
+        (!('approved' in data) || data.approved is bool) &&
+        (!('isApproved' in data) || data.isApproved is bool) &&
         data.role in ['member', 'assistant_admin', 'super_admin'] &&
         (!('isSample' in data) || data.isSample is bool) &&
         data.createdAt is timestamp &&
@@ -309,6 +312,55 @@ service cloud.firestore {
       allow delete: if isValidId(uid) && isAdmin();
     }
 
+    // Unified User Auth/Registration Status Docs (tracks pending Google & Email accounts)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isSignedIn() && (
+        (
+          request.auth.uid == uid &&
+          incoming().keys().hasOnly([
+            'ownerUid', 'memberId', 'email', 'displayName', 'fullNameEn', 'fullNameBn',
+            'nickname', 'whatsapp', 'photoUrl', 'status', 'approvalStatus',
+            'approved', 'isApproved', 'provider', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().status == 'pending' &&
+          (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'pending') &&
+          (!('approved' in incoming()) || incoming().approved == false) &&
+          (!('isApproved' in incoming()) || incoming().isApproved == false) &&
+          incoming().updatedAt == request.time
+        ) ||
+        (
+          isAdmin() &&
+          incoming().keys().hasOnly([
+            'ownerUid', 'memberId', 'email', 'displayName', 'fullNameEn', 'fullNameBn',
+            'nickname', 'whatsapp', 'photoUrl', 'status', 'approvalStatus',
+            'approved', 'isApproved', 'provider', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().updatedAt == request.time
+        )
+      );
+      allow update: if isValidId(uid) && isSignedIn() && (
+        (
+          isAdmin() &&
+          incoming().keys().hasOnly([
+            'ownerUid', 'memberId', 'email', 'displayName', 'fullNameEn', 'fullNameBn',
+            'nickname', 'whatsapp', 'photoUrl', 'status', 'approvalStatus',
+            'approved', 'isApproved', 'provider', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().updatedAt == request.time
+        ) ||
+        (
+          request.auth.uid == uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'fullNameEn', 'fullNameBn', 'nickname', 'whatsapp', 'photoUrl', 'memberId', 'updatedAt'
+          ]) &&
+          incoming().updatedAt == request.time
+        )
+      );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
     // Protected Alumni Directory & Registrations (PII isolated)
     match /members/{memberId} {
       allow get: if isValidId(memberId) && (isAdmin() || isApprovedMember() || (isSignedIn() && existing().ownerUid == request.auth.uid));
@@ -343,7 +395,7 @@ service cloud.firestore {
             'permanentDistrict', 'permanentCountry', 'profession',
             'designation', 'designationEn', 'spouseName', 'spouseNameEn',
             'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl',
-            'customFields', 'customFieldsEn', 'approvalStatus', 'memberCode', 'updatedAt'
+            'customFields', 'customFieldsEn', 'approvalStatus', 'status', 'approved', 'isApproved', 'memberCode', 'updatedAt'
           ])
         ) ||
         (

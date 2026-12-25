@@ -48,10 +48,12 @@ import {
 } from '../utils/translations';
 import { TranslateButton } from '../components/PWAInstallBanner';
 import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
+import { isApprovedRegistration, isPendingRegistration } from '../utils/memberStatus';
 
 interface AdminPageProps {
   lang: Language;
   members: MemberProfile[];
+  pendingMembers?: MemberProfile[];
   notifications: AdminNotification[];
   notices: NoticeItem[];
   siteConfig: SiteConfig;
@@ -85,6 +87,7 @@ type AdminTab = 'members' | 'formConfig' | 'notifications' | 'notices' | 'settin
 export const AdminPage: React.FC<AdminPageProps> = ({
   lang,
   members,
+  pendingMembers,
   notifications,
   notices,
   siteConfig,
@@ -225,15 +228,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     null
   );
 
-  const pending = members.filter((m) => {
-    const statusStr = String(m.approvalStatus || m.status || '').toLowerCase();
-    if (statusStr === 'rejected' || statusStr === 'approved' || m.approved === true) return false;
-    return statusStr === 'pending' || m.approved === false;
-  });
-  const approved = members.filter((m) => {
-    const statusStr = String(m.approvalStatus || m.status || '').toLowerCase();
-    return statusStr === 'approved' || m.approved === true;
-  });
+  const pending = pendingMembers ?? members.filter((m) => isPendingRegistration(m));
+  const approved = members.filter((m) => isApprovedRegistration(m));
   const unreadNotifs = notifications.filter((n) => !n.read).length;
 
   const handleConfirmDeleteMember = async () => {
@@ -806,7 +802,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       </div>
                       <div className="text-sm text-slate-600 mt-0.5 tabular-nums">
                         {m.nickname} · {m.bloodGroup} · {m.currentDistrict}, {m.currentCountry} ·{' '}
-                        {m.whatsapp}
+                        {m.whatsapp && m.whatsapp !== 'Pending' && m.whatsapp !== '—'
+                          ? m.whatsapp
+                          : m.email}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">

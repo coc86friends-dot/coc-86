@@ -19,6 +19,7 @@ import {
   MemberProfile,
   ProfessionOption,
 } from '../types';
+import { isApprovedRegistration } from '../utils/memberStatus';
 import {
   BLOOD_GROUPS,
   formatWhatsAppLink,
@@ -72,7 +73,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   const hiddenSet = useMemo(() => new Set(hiddenBuiltInFields), [hiddenBuiltInFields]);
 
   const approvedMembers = useMemo(
-    () => members.filter((m) => m.approvalStatus === 'approved'),
+    () => members.filter((m) => isApprovedRegistration(m)),
     [members]
   );
 
