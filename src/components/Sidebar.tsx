@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Video,
   Sparkles,
+  MessageSquare,
   Settings,
   Download,
   Bell,
@@ -251,6 +252,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {!isCollapsed && (
             <>
               <span className="flex-1 truncate">{t(lang, 'বন্ধুদের সৃজনশীল কাজ', 'Creative Works')}</span>
+              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+            </>
+          )}
+        </button>
+
+        {/* Opinion / Topic-Based Discussion Menu Button */}
+        <button
+          type="button"
+          disabled={isPending}
+          aria-disabled={isPending}
+          onClick={() => handleSelect('opinion')}
+          className={navItemClass(activePage === 'opinion', isPending)}
+          title={lockedTitle(t(lang, 'মতামত', 'Opinion'))}
+        >
+          <MessageSquare className="w-5 h-5 shrink-0" />
+          {!isCollapsed && (
+            <>
+              <span className="flex-1 truncate">{t(lang, 'মতামত', 'Opinion')}</span>
               {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
             </>
           )}

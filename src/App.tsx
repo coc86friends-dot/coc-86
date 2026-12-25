@@ -50,6 +50,8 @@ import {
   Language,
   MemberProfile,
   NoticeItem,
+  OpinionMessage,
+  OpinionTopic,
   PageId,
   PhotoAlbum,
   SiteConfig,
@@ -95,6 +97,7 @@ import { MemorialPage } from './pages/MemorialPage';
 import { PhotoGalleryPage } from './pages/PhotoGalleryPage';
 import { VideoGalleryPage } from './pages/VideoGalleryPage';
 import { CreativeWorksPage } from './pages/CreativeWorksPage';
+import { OpinionPage } from './pages/OpinionPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AdminPage } from './pages/AdminPage';
@@ -206,6 +209,8 @@ function MainApp() {
   const [creativeWorks, setCreativeWorks] = useState<CreativeWork[]>(() =>
     readLocal('creativeWorks', INITIAL_CREATIVE_WORKS)
   );
+  const [opinionTopics, setOpinionTopics] = useState<OpinionTopic[]>([]);
+  const [opinionMessages, setOpinionMessages] = useState<OpinionMessage[]>([]);
 
   // PWA, Notifications & Toast state
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -414,6 +419,54 @@ function MainApp() {
       }
     );
     return () => unsubNotices();
+  }, [authReady, user, realIsApproved, realIsAdmin]);
+
+  // Live Opinion / Discussion topics & messages strictly for approved members & admins
+  useEffect(() => {
+    if (!authReady || !user || (!realIsApproved && !realIsAdmin)) {
+      setOpinionTopics([]);
+      setOpinionMessages([]);
+      return;
+    }
+    const unsubTopics = onSnapshot(
+      query(collection(db, 'opinionTopics'), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            ...(raw as Omit<OpinionTopic, 'id'>),
+            id: d.id,
+            createdAt: toIsoTimestamp(raw.createdAt),
+            updatedAt: toIsoTimestamp(raw.updatedAt),
+          };
+        });
+        setOpinionTopics(list);
+      },
+      () => {
+        // ignore listener errors
+      }
+    );
+    const unsubMessages = onSnapshot(
+      query(collection(db, 'opinionMessages'), limit(500)),
+      (snap) => {
+        const list = snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            ...(raw as Omit<OpinionMessage, 'id'>),
+            id: d.id,
+            createdAt: toIsoTimestamp(raw.createdAt),
+          };
+        });
+        setOpinionMessages(list);
+      },
+      () => {
+        // ignore listener errors
+      }
+    );
+    return () => {
+      unsubTopics();
+      unsubMessages();
+    };
   }, [authReady, user, realIsApproved, realIsAdmin]);
 
   // Real-time dynamic professions & custom optional profile fields (appSettings/formConfig)
@@ -2287,6 +2340,172 @@ function MainApp() {
     });
   };
 
+  // Opinion / Discussion CRUD (approved members & admins)
+  const getOpinionAuthorInfo = () => {
+    const profile =
+      user && !isSystemSuperAdmin
+        ? members.find((m) => m.ownerUid === user.uid) || null
+        : null;
+    const emailPrefix = (user?.email || '').split('@')[0]?.trim() || '';
+    const fallbackName = (
+      user?.displayName ||
+      emailPrefix ||
+      (isSystemSuperAdmin ? 'Admin' : 'Member')
+    ).trim();
+    const fullName = (
+      (lang === 'bn'
+        ? profile?.fullNameBn || profile?.fullNameEn
+        : profile?.fullNameEn || profile?.fullNameBn) ||
+      fallbackName ||
+      'Member'
+    )
+      .trim()
+      .slice(0, 150);
+    const nickname = (profile?.nickname?.trim() || fullName || 'Member').slice(0, 120);
+    return {
+      nickname: nickname || 'Member',
+      fullName: fullName || 'Member',
+    };
+  };
+
+  const handleAddOpinionTopic = async (data: {
+    titleBn: string;
+    titleEn: string;
+    descriptionBn?: string;
+    descriptionEn?: string;
+  }): Promise<string> => {
+    if (!user || (!realIsApproved && !realIsAdmin)) {
+      throw new Error('Unauthorized');
+    }
+    const id = `topic_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const safeTitleBn = (data.titleBn || data.titleEn || '').trim().slice(0, 200);
+    const safeTitleEn = (data.titleEn || data.titleBn || '').trim().slice(0, 200);
+    const safeDescBn = (data.descriptionBn || '').trim().slice(0, 2000);
+    const safeDescEn = (data.descriptionEn || '').trim().slice(0, 2000);
+    const { nickname, fullName } = getOpinionAuthorInfo();
+    const authorName = (nickname || fullName || 'Member').slice(0, 150);
+
+    try {
+      await setDoc(doc(db, 'opinionTopics', id), {
+        titleBn: safeTitleBn,
+        titleEn: safeTitleEn,
+        descriptionBn: safeDescBn,
+        descriptionEn: safeDescEn,
+        authorUid: user.uid,
+        authorName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t(lang, 'নতুন বিষয় যুক্ত হয়েছে।', 'New topic added.'));
+      return id;
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Failed to add topic';
+      showToast(t(lang, `বিষয় যোগ করা যায়নি: ${msg}`, `Could not add topic: ${msg}`));
+      throw new Error(msg);
+    }
+  };
+
+  const handleUpdateOpinionTopic = async (
+    id: string,
+    data: {
+      titleBn: string;
+      titleEn: string;
+      descriptionBn?: string;
+      descriptionEn?: string;
+    }
+  ) => {
+    if (!user) return;
+    const target = opinionTopics.find((item) => item.id === id);
+    const canEdit = realIsAdmin || (target && target.authorUid === user.uid);
+    if (!canEdit) return;
+    const safeTitleBn = (data.titleBn || data.titleEn || '').trim().slice(0, 200);
+    const safeTitleEn = (data.titleEn || data.titleBn || '').trim().slice(0, 200);
+    const safeDescBn = (data.descriptionBn || '').trim().slice(0, 2000);
+    const safeDescEn = (data.descriptionEn || '').trim().slice(0, 2000);
+
+    try {
+      await updateDoc(doc(db, 'opinionTopics', id), {
+        titleBn: safeTitleBn,
+        titleEn: safeTitleEn,
+        descriptionBn: safeDescBn,
+        descriptionEn: safeDescEn,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(t(lang, 'বিষয়টি হালনাগাদ হয়েছে।', 'Topic updated.'));
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Failed to update topic';
+      showToast(t(lang, `হালনাগাদ করা যায়নি: ${msg}`, `Could not update topic: ${msg}`));
+      throw new Error(msg);
+    }
+  };
+
+  const handleDeleteOpinionTopic = async (id: string) => {
+    if (!user) return;
+    const target = opinionTopics.find((item) => item.id === id);
+    const canDelete = realIsAdmin || (target && target.authorUid === user.uid);
+    if (!canDelete) return;
+
+    try {
+      await deleteDoc(doc(db, 'opinionTopics', id));
+      const childMessages = opinionMessages.filter((m) => m.topicId === id);
+      if (childMessages.length > 0) {
+        await Promise.all(
+          childMessages.map((m) =>
+            deleteDoc(doc(db, 'opinionMessages', m.id)).catch(() => {
+              // ignore individual message deletion errors
+            })
+          )
+        );
+      }
+      showToast(t(lang, 'বিষয়টি মুছে ফেলা হয়েছে।', 'Topic deleted.'));
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Failed to delete topic';
+      showToast(t(lang, `মুছে ফেলা যায়নি: ${msg}`, `Could not delete topic: ${msg}`));
+      throw new Error(msg);
+    }
+  };
+
+  const handleAddOpinionMessage = async (topicId: string, text: string) => {
+    if (!user || (!realIsApproved && !realIsAdmin)) {
+      throw new Error('Unauthorized');
+    }
+    const cleanText = text.trim().slice(0, 3000);
+    if (!cleanText) return;
+    const id = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const { nickname, fullName } = getOpinionAuthorInfo();
+
+    try {
+      await setDoc(doc(db, 'opinionMessages', id), {
+        topicId,
+        text: cleanText,
+        authorUid: user.uid,
+        authorNickname: nickname,
+        authorFullName: fullName,
+        createdAt: serverTimestamp(),
+      });
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Failed to send message';
+      showToast(t(lang, `মতামত পাঠানো যায়নি: ${msg}`, `Could not send opinion: ${msg}`));
+      throw new Error(msg);
+    }
+  };
+
+  const handleDeleteOpinionMessage = async (messageId: string) => {
+    if (!user) return;
+    const target = opinionMessages.find((m) => m.id === messageId);
+    const canDelete = realIsAdmin || (target && target.authorUid === user.uid);
+    if (!canDelete) return;
+
+    try {
+      await deleteDoc(doc(db, 'opinionMessages', messageId));
+      showToast(t(lang, 'মতামতটি মুছে ফেলা হয়েছে।', 'Opinion deleted.'));
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Failed to delete message';
+      showToast(t(lang, `মুছে ফেলা যায়নি: ${msg}`, `Could not delete opinion: ${msg}`));
+      throw new Error(msg);
+    }
+  };
+
   // One-time Super Admin cloud seeding
   const handleSeedToFirestore = async () => {
     if (!user || !realIsSuperAdmin) return;
@@ -2420,6 +2639,24 @@ function MainApp() {
       ? members.find((m) => m.ownerUid === user.uid) || null
       : null;
   const activeProfile = myExistingProfile;
+  const emailFallbackName = (user?.email || '').split('@')[0]?.trim() || '';
+  const opinionFallbackName = (
+    user?.displayName ||
+    emailFallbackName ||
+    (isSystemSuperAdmin ? 'Admin' : 'Member')
+  ).trim();
+  const currentUserFullName = (
+    (lang === 'bn'
+      ? activeProfile?.fullNameBn || activeProfile?.fullNameEn
+      : activeProfile?.fullNameEn || activeProfile?.fullNameBn) ||
+    opinionFallbackName ||
+    'Member'
+  )
+    .trim()
+    .slice(0, 150);
+  const currentUserNickname = (
+    activeProfile?.nickname?.trim() || currentUserFullName
+  ).slice(0, 120);
 
   return (
     <div className={`min-h-screen flex bg-[#F8FAFC] ${lang === 'bn' ? 'lang-bn' : ''}`}>
@@ -2679,6 +2916,24 @@ function MainApp() {
               onReorderCategories={handleReorderCreativeCategories}
               onDeleteWork={handleDeleteWork}
               onShowToast={showToast}
+            />
+          )}
+
+          {activePage === 'opinion' && !isPendingApproval && user && (
+            <OpinionPage
+              lang={lang}
+              topics={opinionTopics}
+              messages={opinionMessages}
+              members={members}
+              currentUid={user.uid}
+              currentUserNickname={currentUserNickname}
+              currentUserFullName={currentUserFullName}
+              isAdmin={effectiveIsAdmin}
+              onAddTopic={handleAddOpinionTopic}
+              onUpdateTopic={handleUpdateOpinionTopic}
+              onDeleteTopic={handleDeleteOpinionTopic}
+              onAddMessage={handleAddOpinionMessage}
+              onDeleteMessage={handleDeleteOpinionMessage}
             />
           )}
 

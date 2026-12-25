@@ -51,6 +51,7 @@ export type PageId =
   | 'photos'
   | 'videos'
   | 'creative'
+  | 'opinion'
   | 'admin'
   | 'register'
   | 'profile';
@@ -217,4 +218,26 @@ export interface CreativeWork {
   authorUid: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface OpinionTopic {
+  id: string;
+  titleBn: string;
+  titleEn: string;
+  descriptionBn?: string;
+  descriptionEn?: string;
+  authorUid: string;
+  authorName: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface OpinionMessage {
+  id: string;
+  topicId: string;
+  text: string;
+  authorUid: string;
+  authorNickname: string;
+  authorFullName: string;
+  createdAt?: string;
 }

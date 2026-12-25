@@ -272,6 +272,30 @@ service cloud.firestore {
         data.updatedAt == request.time;
     }
 
+    function isValidOpinionTopic(data) {
+      return data.keys().hasAll(['titleBn', 'titleEn', 'authorUid', 'authorName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['titleBn', 'titleEn', 'descriptionBn', 'descriptionEn', 'authorUid', 'authorName', 'createdAt', 'updatedAt']) &&
+        isStr(data.titleBn, 1, 200) &&
+        isStr(data.titleEn, 1, 200) &&
+        isOptStr(data, 'descriptionBn', 2000) &&
+        isOptStr(data, 'descriptionEn', 2000) &&
+        isValidId(data.authorUid) &&
+        isStr(data.authorName, 1, 150) &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidOpinionMessage(data) {
+      return data.keys().hasAll(['topicId', 'text', 'authorUid', 'authorNickname', 'authorFullName', 'createdAt']) &&
+        data.keys().hasOnly(['topicId', 'text', 'authorUid', 'authorNickname', 'authorFullName', 'createdAt']) &&
+        isValidId(data.topicId) &&
+        isStr(data.text, 1, 3000) &&
+        isValidId(data.authorUid) &&
+        isStr(data.authorNickname, 1, 120) &&
+        isStr(data.authorFullName, 1, 150) &&
+        data.createdAt is timestamp;
+    }
+
     // Public institutional config (History, Logo Explanation, Social Links)
     match /siteConfig/{configId} {
       allow get: if isValidId(configId);
@@ -495,6 +519,23 @@ service cloud.firestore {
       allow create: if isValidId(workId) && isValidCreativeWork(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
       allow update: if isValidId(workId) && isValidCreativeWork(incoming()) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(workId) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid));
+    }
+
+    // Opinion / Discussion Topics (Locked to approved members & admins)
+    match /opinionTopics/{topicId} {
+      allow get: if isValidId(topicId) && (isApprovedMember() || isAdmin());
+      allow list: if isApprovedMember() || isAdmin();
+      allow create: if isValidId(topicId) && isValidOpinionTopic(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(topicId) && isValidOpinionTopic(incoming()) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(topicId) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid));
+    }
+
+    // Opinion / Discussion Chat Messages (Locked to approved members & admins)
+    match /opinionMessages/{messageId} {
+      allow get: if isValidId(messageId) && (isApprovedMember() || isAdmin());
+      allow list: if isApprovedMember() || isAdmin();
+      allow create: if isValidId(messageId) && isValidOpinionMessage(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow delete: if isValidId(messageId) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid));
     }
   }
 }
