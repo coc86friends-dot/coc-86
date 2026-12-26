@@ -924,7 +924,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <Pencil className="w-3.5 h-3.5" />
                             {t(lang, 'এডিট', 'Edit')}
                           </button>
-                          {m.role !== 'super_admin' && (
+                          {isRealSuperAdmin && m.role !== 'super_admin' && (
                             <button
                               type="button"
                               onClick={() => onToggleAssistantAdmin(m)}

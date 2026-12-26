@@ -1858,6 +1858,47 @@ function MainApp() {
           grantedBy: user.uid,
           grantedAt: serverTimestamp(),
         });
+        const actorProfile = members.find((m) => m.ownerUid === user.uid);
+        const safeMemberId =
+          /^[a-zA-Z0-9_-]{1,128}$/.test(memberDocId) ? memberDocId : 'member';
+        try {
+          await setDoc(
+            doc(
+              db,
+              'notifications',
+              `role-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+            ),
+            {
+              type: 'admin_role_change',
+              action: 'update_permissions',
+              titleBn: 'সুপার অ্যাডমিন ক্ষমতা প্রদান',
+              titleEn: 'Super Admin Role Granted',
+              messageBn: `${target.fullNameBn || target.fullNameEn}-কে সুপার অ্যাডমিন ক্ষমতা প্রদান করা হয়েছে।`,
+              messageEn: `${target.fullNameEn || target.fullNameBn} has been granted Super Admin privileges.`,
+              applicantNameBn: (target.fullNameBn || target.fullNameEn || 'সদস্য').slice(0, 150),
+              applicantNameEn: (target.fullNameEn || target.fullNameBn || 'Member').slice(0, 150),
+              applicantEmail: (target.email || '').slice(0, 200),
+              actorNameBn: (
+                actorProfile?.fullNameBn ||
+                actorProfile?.fullNameEn ||
+                user.displayName ||
+                'অ্যাডমিন'
+              ).slice(0, 150),
+              actorNameEn: (
+                actorProfile?.fullNameEn ||
+                actorProfile?.fullNameBn ||
+                user.displayName ||
+                'Admin'
+              ).slice(0, 150),
+              ownerUid: user.uid,
+              memberId: safeMemberId,
+              read: false,
+              createdAt: serverTimestamp(),
+            }
+          );
+        } catch (err) {
+          console.error('Could not record super admin promotion notification:', err);
+        }
       }
 
       const matchingNotifs = adminNotifications.filter(
