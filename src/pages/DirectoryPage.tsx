@@ -13,7 +13,10 @@ import {
   ShieldCheck,
   Plus,
   ZoomIn,
+  Download,
+  Lock,
 } from 'lucide-react';
+import { downloadImageFile } from '../utils/downloadHelper';
 import {
   BuiltInOptionalFieldKey,
   CustomProfileField,
@@ -45,6 +48,7 @@ interface DirectoryPageProps {
   builtInFieldLabels?: Record<string, { labelBn: string; labelEn: string }>;
   canViewPrivate: boolean;
   isSignedIn: boolean;
+  isAdmin?: boolean;
   isSystemSuperAdmin?: boolean;
   onGoToLogin: () => void;
   onOpenRegister: () => void;
@@ -62,6 +66,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   builtInFieldLabels = {},
   canViewPrivate,
   isSignedIn,
+  isAdmin = false,
   isSystemSuperAdmin = false,
   onGoToLogin,
   onOpenRegister,
@@ -72,7 +77,11 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   const [bloodFilter, setBloodFilter] = useState<string>('ALL');
   const [professionFilter, setProfessionFilter] = useState<string>('ALL');
   const [selected, setSelected] = useState<MemberProfile | null>(null);
-  const [familyLightbox, setFamilyLightbox] = useState<{ src: string; title: string } | null>(null);
+  const [familyLightbox, setFamilyLightbox] = useState<{
+    src: string;
+    title: string;
+    memberId?: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!familyLightbox) return;
@@ -480,15 +489,24 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 );
               })()}
 
-              {/* Member's Family Photo with tap-to-enlarge lightbox */}
+              {/* Member's Family Photo with tap-to-enlarge lightbox & privacy protection */}
               {getSafeAvatarSrc(selected.familyPhotoUrl) && (
                 <div className="pt-4 border-t border-slate-200 space-y-2.5">
-                  <h3 className="text-sm font-semibold text-[#116530] flex items-center gap-1.5">
-                    <Users className="w-4 h-4 text-[#D95D24]" />
-                    <span>{t(lang, 'পরিবারের ছবি', 'Family Photo')}</span>
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-[#116530] flex items-center gap-1.5">
+                      <Users className="w-4 h-4 text-[#D95D24]" />
+                      <span>{t(lang, 'পরিবারের ছবি', 'Family Photo')}</span>
+                    </h3>
+                    {!isAdmin && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-800">
+                        <Lock className="w-3 h-3" />
+                        <span>{t(lang, 'সুরক্ষিত', 'Protected')}</span>
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
+                    onContextMenu={!isAdmin ? (e) => e.preventDefault() : undefined}
                     onClick={() =>
                       setFamilyLightbox({
                         src: getSafeAvatarSrc(selected.familyPhotoUrl)!,
@@ -497,18 +515,34 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                             ? selected.fullNameBn || selected.fullNameEn
                             : selected.fullNameEn || selected.fullNameBn
                         } — ${t(lang, 'পরিবারের ছবি', 'Family Photo')}`,
+                        memberId: selected.id,
                       })
                     }
-                    className="group relative w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer block"
+                    className={`group relative w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer block ${
+                      !isAdmin ? 'select-none' : ''
+                    }`}
                   >
                     <img
                       src={getSafeAvatarSrc(selected.familyPhotoUrl)!}
                       alt={`${selected.fullNameEn} family`}
                       loading="lazy"
                       referrerPolicy="no-referrer"
-                      className="w-full max-h-64 object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                      draggable={isAdmin ? undefined : false}
+                      onContextMenu={!isAdmin ? (e) => e.preventDefault() : undefined}
+                      className={
+                        isAdmin
+                          ? 'w-full max-h-64 object-cover group-hover:scale-[1.02] transition-transform duration-300'
+                          : 'w-full max-h-64 object-cover group-hover:scale-[1.02] transition-transform duration-300 select-none pointer-events-none [-webkit-touch-callout:none]'
+                      }
                     />
-                    <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/65 text-white text-xs font-medium backdrop-blur-xs">
+                    {!isAdmin && (
+                      <div
+                        className="absolute inset-0 z-[1] bg-transparent select-none [-webkit-touch-callout:none]"
+                        onContextMenu={(e) => e.preventDefault()}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="absolute bottom-2.5 right-2.5 z-[2] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/65 text-white text-xs font-medium backdrop-blur-xs">
                       <ZoomIn className="w-3.5 h-3.5" />
                       {t(lang, 'বড় করে দেখুন', 'Tap to enlarge')}
                     </span>
@@ -547,26 +581,78 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             onClick={() => setFamilyLightbox(null)}
           >
             <div
-              className="w-full max-w-4xl flex items-center justify-between gap-4 text-white pb-3"
+              className="w-full max-w-4xl flex items-center justify-between gap-3 text-white pb-3"
               onClick={(e) => e.stopPropagation()}
             >
               <span className="text-base font-semibold truncate">{familyLightbox.title}</span>
-              <button
-                type="button"
-                onClick={() => setFamilyLightbox(null)}
-                aria-label={t(lang, 'বন্ধ করুন', 'Close')}
-                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadImageFile(
+                        familyLightbox.src,
+                        `coc86-family-${familyLightbox.memberId || 'member'}`
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-xs font-semibold cursor-pointer transition-colors"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{t(lang, 'ডাউনলোড করুন', 'Download')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFamilyLightbox(null)}
+                  aria-label={t(lang, 'বন্ধ করুন', 'Close')}
+                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
-            <img
-              src={familyLightbox.src}
-              alt={familyLightbox.title}
-              referrerPolicy="no-referrer"
-              className="max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl"
+            <div
+              className={`relative flex items-center justify-center max-h-[82vh] max-w-full ${
+                !isAdmin ? 'select-none' : ''
+              }`}
               onClick={(e) => e.stopPropagation()}
-            />
+              onContextMenu={!isAdmin ? (e) => e.preventDefault() : undefined}
+            >
+              <img
+                src={familyLightbox.src}
+                alt={familyLightbox.title}
+                referrerPolicy="no-referrer"
+                draggable={isAdmin ? undefined : false}
+                onContextMenu={!isAdmin ? (e) => e.preventDefault() : undefined}
+                className={
+                  isAdmin
+                    ? 'max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl'
+                    : 'max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl select-none pointer-events-none [-webkit-touch-callout:none]'
+                }
+              />
+              {!isAdmin && (
+                <div
+                  className="absolute inset-0 z-[1] bg-transparent select-none [-webkit-touch-callout:none]"
+                  onContextMenu={(e) => e.preventDefault()}
+                  aria-hidden="true"
+                />
+              )}
+            </div>
+            {!isAdmin && (
+              <p
+                className="mt-3 inline-flex items-center gap-1.5 text-xs text-white/80 text-center"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {t(
+                    lang,
+                    'গোপনীয়তা সুরক্ষা: এই পারিবারিক ছবি ডাউনলোড বা শেয়ার করা যাবে না।',
+                    'Privacy Protection: This family photo cannot be downloaded or shared.'
+                  )}
+                </span>
+              </p>
+            )}
           </div>,
           document.body
         )}

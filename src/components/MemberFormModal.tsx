@@ -358,6 +358,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           <PersonalFamilyPhotoFields
             lang={lang}
             memberId={member?.id}
+            isAdmin={true}
             singlePhotoUrl={singlePhotoUrl}
             familyPhotoUrl={familyPhotoUrl}
             onChangeSinglePhoto={setSinglePhotoUrl}

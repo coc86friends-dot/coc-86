@@ -18,7 +18,10 @@ import {
   Trash2,
   Loader2,
   ZoomIn,
+  Download,
+  Lock,
 } from 'lucide-react';
+import { downloadImageFile } from '../utils/downloadHelper';
 import {
   BloodGroup,
   BuiltInOptionalFieldKey,
@@ -49,6 +52,7 @@ import { PersonalFamilyPhotoFields } from '../components/PersonalFamilyPhotoFiel
 interface ProfilePageProps {
   lang: Language;
   profile: MemberProfile | null;
+  isAdmin?: boolean;
   professions?: ProfessionOption[];
   customFields?: CustomProfileField[];
   hiddenBuiltInFields?: BuiltInOptionalFieldKey[];
@@ -63,6 +67,7 @@ interface ProfilePageProps {
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   lang,
   profile,
+  isAdmin = false,
   professions = PROFESSION_OPTIONS,
   customFields = [],
   hiddenBuiltInFields = [],
@@ -90,7 +95,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [singlePhotoUrl, setSinglePhotoUrl] = useState(profile?.singlePhotoUrl || '');
   const [familyPhotoUrl, setFamilyPhotoUrl] = useState(profile?.familyPhotoUrl || '');
   const [extraPhotosBusy, setExtraPhotosBusy] = useState(false);
-  const [viewLightbox, setViewLightbox] = useState<{ src: string; title: string } | null>(null);
+  const [viewLightbox, setViewLightbox] = useState<{
+    src: string;
+    title: string;
+    isFamily?: boolean;
+  } | null>(null);
   const [optionalState, setOptionalState] = useState<OptionalFieldsState>(() => ({
     designation: profile?.designation || '',
     designationEn: profile?.designationEn || '',
@@ -443,6 +452,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           <PersonalFamilyPhotoFields
             lang={lang}
             memberId={profile.id}
+            isAdmin={isAdmin}
             singlePhotoUrl={singlePhotoUrl}
             familyPhotoUrl={familyPhotoUrl}
             onChangeSinglePhoto={setSinglePhotoUrl}
@@ -798,22 +808,42 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                   {getSafeAvatarSrc(profile.familyPhotoUrl) && (
                     <button
                       type="button"
+                      onContextMenu={!isAdmin ? (e) => e.preventDefault() : undefined}
                       onClick={() =>
                         setViewLightbox({
                           src: getSafeAvatarSrc(profile.familyPhotoUrl)!,
                           title: t(lang, 'আমার পরিবার', 'My Family Photo'),
+                          isFamily: true,
                         })
                       }
-                      className="group relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[4/3] text-left cursor-pointer"
+                      className={`group relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[4/3] text-left cursor-pointer ${
+                        !isAdmin ? 'select-none' : ''
+                      }`}
                     >
                       <img
                         src={getSafeAvatarSrc(profile.familyPhotoUrl)!}
                         alt={t(lang, 'আমার পরিবার', 'My Family Photo')}
                         loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        draggable={isAdmin ? undefined : false}
+                        onContextMenu={!isAdmin ? (e) => e.preventDefault() : undefined}
+                        className={
+                          isAdmin
+                            ? 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300'
+                            : 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 select-none pointer-events-none [-webkit-touch-callout:none]'
+                        }
                       />
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/75 via-slate-950/30 to-transparent px-3 py-2 flex items-center justify-between text-white text-xs font-semibold">
-                        <span>{t(lang, 'আমার পরিবার', 'My Family Photo')}</span>
+                      {!isAdmin && (
+                        <div
+                          className="absolute inset-0 z-[1] bg-transparent select-none [-webkit-touch-callout:none]"
+                          onContextMenu={(e) => e.preventDefault()}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <div className="absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-slate-950/75 via-slate-950/30 to-transparent px-3 py-2 flex items-center justify-between text-white text-xs font-semibold">
+                        <span className="inline-flex items-center gap-1">
+                          {!isAdmin && <Lock className="w-3 h-3" />}
+                          <span>{t(lang, 'আমার পরিবার', 'My Family Photo')}</span>
+                        </span>
                         <ZoomIn className="w-4 h-4" />
                       </div>
                     </button>
@@ -852,25 +882,81 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             onClick={() => setViewLightbox(null)}
           >
             <div
-              className="w-full max-w-4xl flex items-center justify-between text-white pb-3"
+              className="w-full max-w-4xl flex items-center justify-between gap-3 text-white pb-3"
               onClick={(e) => e.stopPropagation()}
             >
               <span className="text-base font-semibold truncate">{viewLightbox.title}</span>
-              <button
-                type="button"
-                onClick={() => setViewLightbox(null)}
-                aria-label={t(lang, 'বন্ধ করুন', 'Close')}
-                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {viewLightbox.isFamily && isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadImageFile(
+                        viewLightbox.src,
+                        `coc86-family-${profile?.id || 'member'}`
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-xs font-semibold cursor-pointer transition-colors"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{t(lang, 'ডাউনলোড করুন', 'Download')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setViewLightbox(null)}
+                  aria-label={t(lang, 'বন্ধ করুন', 'Close')}
+                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
-            <img
-              src={viewLightbox.src}
-              alt={viewLightbox.title}
-              className="max-h-[80vh] max-w-full rounded-xl object-contain shadow-2xl"
+            <div
+              className={`relative flex items-center justify-center max-h-[80vh] max-w-full ${
+                viewLightbox.isFamily && !isAdmin ? 'select-none' : ''
+              }`}
               onClick={(e) => e.stopPropagation()}
-            />
+              onContextMenu={
+                viewLightbox.isFamily && !isAdmin ? (e) => e.preventDefault() : undefined
+              }
+            >
+              <img
+                src={viewLightbox.src}
+                alt={viewLightbox.title}
+                draggable={viewLightbox.isFamily && !isAdmin ? false : undefined}
+                onContextMenu={
+                  viewLightbox.isFamily && !isAdmin ? (e) => e.preventDefault() : undefined
+                }
+                className={
+                  viewLightbox.isFamily && !isAdmin
+                    ? 'max-h-[80vh] max-w-full rounded-xl object-contain shadow-2xl select-none pointer-events-none [-webkit-touch-callout:none]'
+                    : 'max-h-[80vh] max-w-full rounded-xl object-contain shadow-2xl'
+                }
+              />
+              {viewLightbox.isFamily && !isAdmin && (
+                <div
+                  className="absolute inset-0 z-[1] bg-transparent select-none [-webkit-touch-callout:none]"
+                  onContextMenu={(e) => e.preventDefault()}
+                  aria-hidden="true"
+                />
+              )}
+            </div>
+            {viewLightbox.isFamily && !isAdmin && (
+              <p
+                className="mt-3 inline-flex items-center gap-1.5 text-xs text-white/80 text-center"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {t(
+                    lang,
+                    'গোপনীয়তা সুরক্ষা: এই পারিবারিক ছবি ডাউনলোড বা শেয়ার করা যাবে না।',
+                    'Privacy Protection: This family photo cannot be downloaded or shared.'
+                  )}
+                </span>
+              </p>
+            )}
           </div>,
           document.body
         )}

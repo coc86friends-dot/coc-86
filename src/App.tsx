@@ -2864,6 +2864,7 @@ function MainApp() {
               builtInFieldLabels={formConfig.builtInFieldLabels || {}}
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
+              isAdmin={effectiveIsAdmin}
               isSystemSuperAdmin={isSystemSuperAdmin}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
@@ -2992,6 +2993,7 @@ function MainApp() {
             <ProfilePage
               lang={lang}
               profile={activeProfile}
+              isAdmin={effectiveIsAdmin}
               professions={formConfig.professions}
               customFields={formConfig.customFields}
               hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
