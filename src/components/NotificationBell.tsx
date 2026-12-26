@@ -11,8 +11,11 @@ import {
   X,
   ArrowRight,
   Pin,
+  RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
 import {
+  AdminNotification,
   CreativeWork,
   Language,
   MemberProfile,
@@ -21,6 +24,11 @@ import {
   OpinionTopic,
   PageId,
 } from '../types';
+import {
+  APP_UPDATE_MESSAGE_BN,
+  APP_UPDATE_MESSAGE_EN,
+  AppUpdateInfo,
+} from '../utils/appUpdate';
 import { t } from '../utils/translations';
 
 interface NotificationBellProps {
@@ -33,10 +41,14 @@ interface NotificationBellProps {
   opinionMessages: OpinionMessage[];
   members: MemberProfile[];
   pendingMembers: MemberProfile[];
+  adminNotifications?: AdminNotification[];
+  appUpdate?: AppUpdateInfo | null;
   lastReadAt: number;
   onMarkAsRead: () => void;
+  onClearCache?: () => void;
   onNavigate: (page: PageId) => void;
   onGoToPendingApprovals: () => void;
+  onGoToAdminNotifications?: () => void;
   onGoToPostNotice: () => void;
   onGoToOpinionTopic: (topicId: string) => void;
 }
@@ -107,10 +119,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   opinionMessages,
   members,
   pendingMembers,
+  adminNotifications = [],
+  appUpdate = null,
   lastReadAt,
   onMarkAsRead,
+  onClearCache,
   onNavigate,
   onGoToPendingApprovals,
+  onGoToAdminNotifications,
   onGoToPostNotice,
   onGoToOpinionTopic,
 }) => {
@@ -200,17 +216,31 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
   const feedItems = useMemo(() => allFeedItems.slice(0, 40), [allFeedItems]);
 
-  // Compute unread count (pending approvals are always counted for admins until reviewed)
+  // Internal Admin / Assistant Admin role & authority change alerts (never visible to regular members)
+  const adminRoleNotifications = useMemo(() => {
+    if (!isAdmin) return [];
+    return adminNotifications.filter((n) => n.type === 'admin_role_change');
+  }, [isAdmin, adminNotifications]);
+
+  const unreadAdminRoleCount = useMemo(
+    () => adminRoleNotifications.filter((n) => !n.read).length,
+    [adminRoleNotifications]
+  );
+
+  // Compute unread count (pending approvals, internal admin role changes for admins, & active app updates stay counted until resolved)
   const unreadCount = useMemo(() => {
     let count = 0;
     for (const item of allFeedItems) {
       if (item.timestamp > lastReadAt) count += 1;
     }
+    if (appUpdate) {
+      count += 1;
+    }
     if (isAdmin) {
-      count += pendingMembers.length;
+      count += pendingMembers.length + unreadAdminRoleCount;
     }
     return count;
-  }, [allFeedItems, lastReadAt, isAdmin, pendingMembers.length]);
+  }, [allFeedItems, lastReadAt, appUpdate, isAdmin, pendingMembers.length, unreadAdminRoleCount]);
 
   // Close dropdown on outside click (desktop)
   useEffect(() => {
@@ -353,8 +383,93 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                   </div>
                 )}
 
+                {/* 1b. ADMIN & ASSISTANT ADMIN ONLY: Internal Admin Role / Permission Changes */}
+                {isAdmin && adminRoleNotifications.length > 0 && (
+                  <div className="bg-indigo-50/75 divide-y divide-indigo-200/70 border-b border-indigo-200">
+                    {adminRoleNotifications.slice(0, 10).map((n) => {
+                      const timeStr = formatNotificationTime(
+                        getTimestampMs(n.createdAt, n.id),
+                        lang
+                      );
+                      return (
+                        <button
+                          key={`admin-role-${n.id}`}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onGoToAdminNotifications?.();
+                          }}
+                          className="w-full text-left px-4 py-3.5 hover:bg-indigo-100/75 transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-[#0F294A] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                            <ShieldCheck className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#1E3A8A]">
+                              <span className="inline-flex items-center gap-1.5">
+                                <span>
+                                  {t(
+                                    lang,
+                                    'অ্যাডমিন ক্ষমতা পরিবর্তন',
+                                    'Admin Role Update'
+                                  )}
+                                </span>
+                                {!n.read && (
+                                  <span className="w-2 h-2 rounded-full bg-[#D95D24]" aria-hidden="true" />
+                                )}
+                              </span>
+                              <span className="font-medium text-indigo-900/70">
+                                {timeStr}
+                              </span>
+                            </div>
+                            <div className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
+                              {t(lang, n.titleBn, n.titleEn)}
+                            </div>
+                            {(n.messageBn || n.messageEn) && (
+                              <p className="text-xs text-slate-700 mt-0.5 leading-snug">
+                                {t(lang, n.messageBn || n.messageEn || '', n.messageEn || n.messageBn || '')}
+                              </p>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* App Update Alert for ALL members (stays pinned until cache is cleared) */}
+                {appUpdate && (
+                  <div className="bg-amber-50 border-b border-amber-200">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsOpen(false);
+                        onClearCache?.();
+                      }}
+                      className="w-full text-left px-4 py-3.5 hover:bg-amber-100/80 transition-colors cursor-pointer flex items-start gap-3"
+                    >
+                      <span className="w-9 h-9 rounded-full bg-[#7A1C24] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                        <RefreshCw className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#7A1C24]">
+                          <span>{t(lang, 'অ্যাপ আপডেট', 'App Update')}</span>
+                          <span className="font-medium text-amber-800/80">
+                            {formatNotificationTime(appUpdate.detectedAt, lang)}
+                          </span>
+                        </div>
+                        <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
+                          {t(lang, APP_UPDATE_MESSAGE_BN, APP_UPDATE_MESSAGE_EN)}
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                )}
+
                 {/* 2 & 3. Admin Notices & New Creative Works (Newest First) */}
-                {feedItems.length === 0 && (!isAdmin || pendingMembers.length === 0) ? (
+                {feedItems.length === 0 &&
+                !appUpdate &&
+                (!isAdmin || (pendingMembers.length === 0 && adminRoleNotifications.length === 0)) ? (
                   <div className="px-6 py-10 text-center space-y-2">
                     <Bell className="w-8 h-8 text-slate-300 mx-auto" />
                     <p className="text-sm text-slate-500">

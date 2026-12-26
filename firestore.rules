@@ -187,6 +187,33 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidAdminRoleNotification(data) {
+      return data.keys().hasAll([
+          'type', 'titleBn', 'titleEn', 'applicantNameBn', 'applicantNameEn',
+          'applicantEmail', 'ownerUid', 'memberId', 'read', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'type', 'action', 'titleBn', 'titleEn', 'messageBn', 'messageEn',
+          'applicantNameBn', 'applicantNameEn', 'applicantEmail',
+          'actorNameBn', 'actorNameEn', 'ownerUid', 'memberId', 'read', 'createdAt'
+        ]) &&
+        data.type == 'admin_role_change' &&
+        (!('action' in data) || data.action in ['promote_assistant', 'revoke_assistant', 'delete_assistant', 'update_permissions']) &&
+        isStr(data.titleBn, 1, 200) &&
+        isStr(data.titleEn, 1, 200) &&
+        isOptStr(data, 'messageBn', 600) &&
+        isOptStr(data, 'messageEn', 600) &&
+        isStr(data.applicantNameBn, 1, 150) &&
+        isStr(data.applicantNameEn, 1, 150) &&
+        isStr(data.applicantEmail, 0, 200) &&
+        isOptStr(data, 'actorNameBn', 150) &&
+        isOptStr(data, 'actorNameEn', 150) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.memberId) &&
+        data.read is bool &&
+        data.createdAt is timestamp;
+    }
+
     function isValidNotice(data) {
       return data.keys().hasAll(['titleEn', 'titleBn', 'bodyEn', 'bodyBn', 'category', 'dateLabel', 'pinned', 'authorUid', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['titleEn', 'titleBn', 'bodyEn', 'bodyBn', 'category', 'dateLabel', 'pinned', 'active', 'authorUid', 'createdAt', 'updatedAt']) &&
@@ -446,10 +473,13 @@ service cloud.firestore {
       allow delete: if isValidId(memberId) && isAdmin();
     }
 
-    // Admin Notifications (Any signed-in applicant can create pending registration alert; Admin reads/manages)
+    // Admin Notifications (Pending registration alerts & internal admin role/power changes — strictly Admin & Assistant Admin readable)
     match /notifications/{notifId} {
       allow get, list: if isAdmin();
-      allow create: if isValidId(notifId) && isSignedIn() && isValidNotification(incoming()) && incoming().ownerUid == request.auth.uid && incoming().read == false && incoming().createdAt == request.time;
+      allow create: if isValidId(notifId) && isSignedIn() && incoming().ownerUid == request.auth.uid && incoming().read == false && incoming().createdAt == request.time && (
+        isValidNotification(incoming()) ||
+        (isAdmin() && isValidAdminRoleNotification(incoming()))
+      );
       allow update: if isValidId(notifId) && isAdmin() && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(notifId) && isAdmin();
     }

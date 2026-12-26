@@ -125,14 +125,27 @@ export interface MemberProfile {
   updatedAt?: string;
 }
 
+export type AdminNotificationType = 'new_registration' | 'admin_role_change';
+
+export type AdminRoleChangeAction =
+  | 'promote_assistant'
+  | 'revoke_assistant'
+  | 'delete_assistant'
+  | 'update_permissions';
+
 export interface AdminNotification {
   id: string;
-  type: 'new_registration';
+  type: AdminNotificationType;
+  action?: AdminRoleChangeAction;
   titleBn: string;
   titleEn: string;
+  messageBn?: string;
+  messageEn?: string;
   applicantNameBn: string;
   applicantNameEn: string;
   applicantEmail: string;
+  actorNameBn?: string;
+  actorNameEn?: string;
   ownerUid: string;
   memberId: string;
   read: boolean;

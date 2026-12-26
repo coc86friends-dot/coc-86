@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { clearStoredAppUpdate } from '../utils/appUpdate';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -162,6 +163,7 @@ export function useOnlineStatus() {
 }
 
 export async function clearAppCacheAndReload(): Promise<void> {
+  clearStoredAppUpdate();
   if ('caches' in window) {
     const keys = await caches.keys();
     await Promise.all(keys.map((key) => caches.delete(key)));

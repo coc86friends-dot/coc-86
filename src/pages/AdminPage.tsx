@@ -81,6 +81,7 @@ interface AdminPageProps {
   onSeedToFirestore?: () => Promise<void>;
   focusPendingToken?: number;
   focusNoticesToken?: number;
+  focusAdminNotificationsToken?: number;
 }
 
 type AdminTab = 'members' | 'formConfig' | 'notifications' | 'notices' | 'settings';
@@ -111,6 +112,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onSeedToFirestore,
   focusPendingToken = 0,
   focusNoticesToken = 0,
+  focusAdminNotificationsToken = 0,
 }) => {
   const [tab, setTab] = useState<AdminTab>('members');
 
@@ -137,6 +139,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }, 80);
     return () => clearTimeout(timer);
   }, [focusNoticesToken]);
+
+  useEffect(() => {
+    if (focusAdminNotificationsToken <= 0) return;
+    setTab('notifications');
+  }, [focusAdminNotificationsToken]);
   const [noticeTitleBn, setNoticeTitleBn] = useState('');
   const [noticeTitleEn, setNoticeTitleEn] = useState('');
   const [noticeBodyBn, setNoticeBodyBn] = useState('');
@@ -1382,9 +1389,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'notifications' && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-2xl font-semibold text-[#0F172A]">
-              {t(lang, 'নতুন নিবন্ধন নোটিফিকেশন', 'Registration Notifications')} ({unreadNotifs})
-            </h2>
+            <div>
+              <h2 className="font-display text-2xl font-semibold text-[#0F172A]">
+                {t(lang, 'অ্যাডমিন নোটিফিকেশন', 'Admin Notifications')} ({unreadNotifs})
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {t(
+                  lang,
+                  'শুধুমাত্র অ্যাডমিন ও সহকারী অ্যাডমিনদের জন্য দৃশ্যমান (সাধারণ সদস্যদের কাছে যায় না)।',
+                  'Visible only to Admins and Assistant Admins (never sent to regular members).'
+                )}
+              </p>
+            </div>
             {unreadNotifs > 0 && (
               <button
                 type="button"
@@ -1403,45 +1419,79 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
           ) : (
             <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
-              {notifications.map((n) => (
-                <div
-                  key={n.id}
-                  className={`p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                    n.read ? 'bg-white' : 'bg-amber-50/60'
-                  }`}
-                >
-                  <div>
-                    <div className="font-semibold text-base text-[#0F172A] flex items-center gap-2">
-                      <span>{t(lang, n.titleBn, n.titleEn)}</span>
-                      {!n.read && (
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[#D95D24] text-white">
-                          {t(lang, 'নতুন', 'New')}
-                        </span>
+              {notifications.map((n) => {
+                const isRoleChange = n.type === 'admin_role_change';
+                return (
+                  <div
+                    key={n.id}
+                    className={`p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                      n.read
+                        ? 'bg-white'
+                        : isRoleChange
+                        ? 'bg-indigo-50/60'
+                        : 'bg-amber-50/60'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-semibold text-base text-[#0F172A] flex flex-wrap items-center gap-2">
+                        {isRoleChange && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-[#0F294A] text-white">
+                            <ShieldCheck className="w-3 h-3" />
+                            {t(lang, 'অ্যাডমিন ক্ষমতা', 'Admin Role')}
+                          </span>
+                        )}
+                        <span>{t(lang, n.titleBn, n.titleEn)}</span>
+                        {!n.read && (
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[#D95D24] text-white">
+                            {t(lang, 'নতুন', 'New')}
+                          </span>
+                        )}
+                      </div>
+                      {isRoleChange && (n.messageBn || n.messageEn) ? (
+                        <div className="text-sm text-slate-700 mt-1">
+                          {t(
+                            lang,
+                            n.messageBn || n.messageEn || '',
+                            n.messageEn || n.messageBn || ''
+                          )}
+                        </div>
+                      ) : (
+                        <div className="text-sm text-slate-700 mt-1">
+                          {n.applicantNameBn} ({n.applicantNameEn}) · {n.applicantEmail}
+                        </div>
+                      )}
+                      {isRoleChange && (n.actorNameBn || n.actorNameEn) && (
+                        <div className="text-xs text-slate-500 mt-1">
+                          {t(
+                            lang,
+                            `সম্পাদন করেছেন: ${n.actorNameBn || n.actorNameEn}`,
+                            `Performed by: ${n.actorNameEn || n.actorNameBn}`
+                          )}
+                        </div>
                       )}
                     </div>
-                    <div className="text-sm text-slate-700 mt-1">
-                      {n.applicantNameBn} ({n.applicantNameEn}) · {n.applicantEmail}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setTab('members')}
+                        className="px-3.5 py-2 rounded-lg bg-[#0F294A] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        {isRoleChange
+                          ? t(lang, 'সদস্য তালিকা', 'Members')
+                          : t(lang, 'অনুমোদন পাতায় যান', 'Review')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteNotification(n.id)}
+                        aria-label="Delete notification"
+                        className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setTab('members')}
-                      className="px-3.5 py-2 rounded-lg bg-[#0F294A] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer"
-                    >
-                      {t(lang, 'অনুমোদন পাতায় যান', 'Review')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteNotification(n.id)}
-                      aria-label="Delete notification"
-                      className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

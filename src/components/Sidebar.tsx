@@ -40,6 +40,7 @@ interface SidebarProps {
   adminUnreadCount?: number;
   notificationsEnabled: boolean;
   isInstalled?: boolean;
+  hasAppUpdate?: boolean;
   onNavigate: (page: PageId, creativeTab?: CreativeCategory) => void;
   onCloseMobile: () => void;
   onInstallClick: () => void;
@@ -65,6 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   adminUnreadCount = 0,
   notificationsEnabled,
   isInstalled = false,
+  hasAppUpdate = false,
   onNavigate,
   onCloseMobile,
   onInstallClick,
@@ -369,11 +371,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <button
           onClick={onClearCache}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-[13.5px] font-semibold text-[#7A1C24] bg-[#FDF2F3] border border-[#E5B5B9] hover:bg-[#FCE4E6] transition-colors cursor-pointer"
+          className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-[13.5px] font-semibold transition-colors cursor-pointer ${
+            hasAppUpdate
+              ? 'text-white bg-[#7A1C24] hover:bg-[#5E151B] shadow-sm'
+              : 'text-[#7A1C24] bg-[#FDF2F3] border border-[#E5B5B9] hover:bg-[#FCE4E6]'
+          }`}
           title={t(lang, 'অ্যাপ আপডেট / ক্যাশ ক্লিয়ার', 'App Update / Clear Cache')}
         >
           <RefreshCw className="w-4 h-4 shrink-0" />
-          {!isCollapsed && <span className="truncate">{t(lang, 'অ্যাপ আপডেট / ক্যাশ ক্লিয়ার', 'Update / Clear Cache')}</span>}
+          {!isCollapsed && (
+            <>
+              <span className="truncate">{t(lang, 'অ্যাপ আপডেট / ক্যাশ ক্লিয়ার', 'Update / Clear Cache')}</span>
+              {hasAppUpdate && (
+                <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#D95D24] text-white shrink-0">
+                  {t(lang, 'নতুন', 'New')}
+                </span>
+              )}
+            </>
+          )}
         </button>
 
         {!isCollapsed && isSignedIn && !isInstalled && (

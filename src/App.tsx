@@ -79,6 +79,16 @@ import {
   useOnlineStatus,
   usePWAInstall,
 } from './hooks/usePWAInstall';
+import {
+  APP_UPDATE_EVENT,
+  APP_UPDATE_MESSAGE_BN,
+  APP_UPDATE_MESSAGE_EN,
+  AppUpdateInfo,
+  checkServerVersion,
+  hasNotifiedUpdateBuild,
+  markNotifiedUpdateBuild,
+  readStoredAppUpdate,
+} from './utils/appUpdate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { Coc86Crest } from './components/Coc86Crest';
@@ -224,14 +234,17 @@ function MainApp() {
   });
   const [focusPendingToken, setFocusPendingToken] = useState(0);
   const [focusNoticesToken, setFocusNoticesToken] = useState(0);
+  const [focusAdminNotificationsToken, setFocusAdminNotificationsToken] = useState(0);
   const [focusOpinionTopicId, setFocusOpinionTopicId] = useState<string | null>(null);
   const [focusOpinionTopicToken, setFocusOpinionTopicToken] = useState(0);
   const seenPendingIdsRef = useRef<Set<string> | null>(null);
+  const seenAdminRoleNotifIdsRef = useRef<Set<string> | null>(null);
   const ensuredPendingUidRef = useRef<string | null>(null);
   const langRef = useRef<Language>(lang);
   langRef.current = lang;
   const [unreadNotices, setUnreadNotices] = useState(0);
   const [lastReadNotificationsAt, setLastReadNotificationsAt] = useState<number>(0);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(() => readStoredAppUpdate());
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -733,6 +746,7 @@ function MainApp() {
       setUserDocs([]);
       setAdminNotifications([]);
       seenPendingIdsRef.current = null;
+      seenAdminRoleNotifIdsRef.current = null;
     }
 
     return () => {
@@ -1847,7 +1861,10 @@ function MainApp() {
       }
 
       const matchingNotifs = adminNotifications.filter(
-        (n) => (n.memberId === id || n.memberId === memberDocId || n.ownerUid === target.ownerUid) && !n.read
+        (n) =>
+          n.type === 'new_registration' &&
+          (n.memberId === id || n.memberId === memberDocId || n.ownerUid === target.ownerUid) &&
+          !n.read
       );
       await Promise.all(
         matchingNotifs.map((n) => updateDoc(doc(db, 'notifications', n.id), { read: true }))
@@ -1924,10 +1941,115 @@ function MainApp() {
     }
   };
 
+  // Write internal admin power/role changes strictly into the Admin & Assistant Admin-only `notifications` collection
+  const recordAdminRoleNotification = useCallback(
+    async (params: {
+      action: AdminNotification['action'];
+      target: MemberProfile;
+      titleBn: string;
+      titleEn: string;
+      messageBn: string;
+      messageEn: string;
+    }) => {
+      if (!user || !realIsAdmin) return;
+      const actorProfile = members.find((m) => m.ownerUid === user.uid);
+      const actorNameBn = (
+        actorProfile?.fullNameBn ||
+        actorProfile?.fullNameEn ||
+        user.displayName ||
+        'অ্যাডমিন'
+      ).slice(0, 150);
+      const actorNameEn = (
+        actorProfile?.fullNameEn ||
+        actorProfile?.fullNameBn ||
+        user.displayName ||
+        'Admin'
+      ).slice(0, 150);
+      const targetNameBn = (params.target.fullNameBn || params.target.fullNameEn || 'সদস্য').slice(0, 150);
+      const targetNameEn = (params.target.fullNameEn || params.target.fullNameBn || 'Member').slice(0, 150);
+      const safeMemberId =
+        /^[a-zA-Z0-9_-]{1,128}$/.test(params.target.id) ? params.target.id : 'member';
+      const notifId = `role-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      try {
+        await setDoc(doc(db, 'notifications', notifId), {
+          type: 'admin_role_change',
+          action: params.action || 'update_permissions',
+          titleBn: params.titleBn.slice(0, 200),
+          titleEn: params.titleEn.slice(0, 200),
+          messageBn: params.messageBn.slice(0, 600),
+          messageEn: params.messageEn.slice(0, 600),
+          applicantNameBn: targetNameBn,
+          applicantNameEn: targetNameEn,
+          applicantEmail: (params.target.email || '').slice(0, 200),
+          actorNameBn,
+          actorNameEn,
+          ownerUid: user.uid,
+          memberId: safeMemberId,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.error('Could not record admin role notification:', err);
+      }
+    },
+    [user, realIsAdmin, members]
+  );
+
+  // Alert only Admins & Assistant Admins in real time when an internal admin role/power change occurs
+  useEffect(() => {
+    if (!realIsAdmin) {
+      seenAdminRoleNotifIdsRef.current = null;
+      return;
+    }
+    const roleNotifs = adminNotifications.filter((n) => n.type === 'admin_role_change');
+    if (seenAdminRoleNotifIdsRef.current === null) {
+      seenAdminRoleNotifIdsRef.current = new Set(roleNotifs.map((n) => n.id));
+      return;
+    }
+    const newlyArrived = roleNotifs.filter(
+      (n) => !n.read && !seenAdminRoleNotifIdsRef.current!.has(n.id)
+    );
+    roleNotifs.forEach((n) => seenAdminRoleNotifIdsRef.current!.add(n.id));
+    if (newlyArrived.length === 0) return;
+
+    const latest = newlyArrived[0];
+    // Skip duplicate browser notification for the admin who just performed the action
+    if (user && latest.ownerUid === user.uid) return;
+
+    const currentLang = langRef.current;
+    const title = currentLang === 'bn' ? latest.titleBn : latest.titleEn;
+    const body =
+      currentLang === 'bn'
+        ? latest.messageBn || latest.messageEn || title
+        : latest.messageEn || latest.messageBn || title;
+    showToast(`🛡️ ${title}`);
+
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try {
+        const n = new Notification(title, {
+          body,
+          icon: '/pwa-192x192.png',
+          tag: `admin-role-${latest.id}`,
+        });
+        n.onclick = () => {
+          window.focus();
+          setActivePage('admin');
+          setFocusAdminNotificationsToken((prev) => prev + 1);
+          n.close();
+        };
+      } catch {
+        // ignore browsers requiring SW notifications
+      }
+    }
+  }, [realIsAdmin, adminNotifications, user, showToast]);
+
   const handleToggleAssistantAdmin = async (member: MemberProfile) => {
     if (!user || !realIsSuperAdmin || member.isSample) return;
     const nextRole: MemberProfile['role'] =
       member.role === 'assistant_admin' ? 'member' : 'assistant_admin';
+    const targetNameBn = member.fullNameBn || member.fullNameEn;
+    const targetNameEn = member.fullNameEn || member.fullNameBn;
     try {
       await updateDoc(doc(db, 'members', member.id), {
         role: nextRole,
@@ -1941,8 +2063,24 @@ function MainApp() {
           grantedBy: user.uid,
           grantedAt: serverTimestamp(),
         });
+        await recordAdminRoleNotification({
+          action: 'promote_assistant',
+          target: member,
+          titleBn: 'নতুন সহকারী অ্যাডমিন নিয়োগ',
+          titleEn: 'New Assistant Admin Appointed',
+          messageBn: `${targetNameBn}-কে সহকারী অ্যাডমিন হিসেবে নিয়োগ দেওয়া হয়েছে।`,
+          messageEn: `${targetNameEn} has been appointed as Assistant Admin.`,
+        });
       } else {
         await deleteDoc(doc(db, 'admins', member.ownerUid));
+        await recordAdminRoleNotification({
+          action: 'revoke_assistant',
+          target: member,
+          titleBn: 'সহকারী অ্যাডমিন পদ প্রত্যাহার',
+          titleEn: 'Assistant Admin Role Revoked',
+          messageBn: `${targetNameBn}-এর সহকারী অ্যাডমিন পদ প্রত্যাহার করা হয়েছে।`,
+          messageEn: `${targetNameEn}'s Assistant Admin role has been revoked.`,
+        });
       }
       showToast(
         nextRole === 'assistant_admin'
@@ -1964,6 +2102,13 @@ function MainApp() {
         await deleteDoc(doc(db, 'members', id));
       }
       if (target) {
+        if (target.role === 'assistant_admin' && realIsSuperAdmin) {
+          try {
+            await deleteDoc(doc(db, 'admins', target.ownerUid));
+          } catch {
+            // ignore if missing
+          }
+        }
         try {
           await deleteDoc(doc(db, 'users', target.ownerUid));
         } catch {
@@ -1973,6 +2118,18 @@ function MainApp() {
           await deleteDoc(doc(db, 'approvedMembers', target.ownerUid));
         } catch {
           // ignore if missing
+        }
+        if (target.role === 'assistant_admin') {
+          const targetNameBn = target.fullNameBn || target.fullNameEn;
+          const targetNameEn = target.fullNameEn || target.fullNameBn;
+          await recordAdminRoleNotification({
+            action: 'delete_assistant',
+            target,
+            titleBn: 'সহকারী অ্যাডমিন অপসারণ',
+            titleEn: 'Assistant Admin Removed',
+            messageBn: `সহকারী অ্যাডমিন ${targetNameBn}-কে তালিকা থেকে মুছে ফেলা হয়েছে।`,
+            messageEn: `Assistant Admin ${targetNameEn} has been removed from the roster.`,
+          });
         }
       }
       const nextApprovedCount = members.filter(
@@ -2643,12 +2800,81 @@ function MainApp() {
     }
   };
 
-  const handleClearCache = async () => {
+  const handleClearCache = useCallback(async () => {
+    setAppUpdate(null);
     showToast(t(lang, 'ক্যাশ পরিষ্কার করে নতুন সংস্করণ লোড হচ্ছে...', 'Clearing cache and loading latest version...'));
     setTimeout(() => {
       clearAppCacheAndReload();
     }, 500);
-  };
+  }, [lang, showToast]);
+
+  // Listen for service worker updates & check /version.json for new deployments
+  useEffect(() => {
+    const notifyUpdate = (info: AppUpdateInfo) => {
+      setAppUpdate((prev) => (prev?.buildId === info.buildId ? prev : info));
+      if (hasNotifiedUpdateBuild(info.buildId)) return;
+      markNotifiedUpdateBuild(info.buildId);
+
+      const currentLang = langRef.current;
+      const msg =
+        currentLang === 'bn' ? APP_UPDATE_MESSAGE_BN : APP_UPDATE_MESSAGE_EN;
+      showToast(`🔔 ${msg}`);
+
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          const n = new Notification(
+            currentLang === 'bn' ? 'COC 86 নতুন আপডেট' : 'COC 86 Update',
+            {
+              body: msg,
+              icon: '/pwa-192x192.png',
+              tag: `coc86-update-${info.buildId}`,
+            }
+          );
+          n.onclick = () => {
+            window.focus();
+            clearAppCacheAndReload();
+            n.close();
+          };
+        } catch {
+          // Ignore browsers requiring service worker notifications
+        }
+      }
+    };
+
+    const existing = readStoredAppUpdate();
+    if (existing) {
+      notifyUpdate(existing);
+    }
+
+    const onUpdateEvent = (e: Event) => {
+      const detail = (e as CustomEvent<AppUpdateInfo>).detail;
+      if (detail?.buildId) {
+        notifyUpdate(detail);
+      }
+    };
+    window.addEventListener(APP_UPDATE_EVENT, onUpdateEvent);
+
+    const runCheck = () => {
+      void checkServerVersion().then((found) => {
+        if (found) notifyUpdate(found);
+      });
+    };
+    runCheck();
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') runCheck();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', runCheck);
+    const interval = window.setInterval(runCheck, 5 * 60 * 1000);
+
+    return () => {
+      window.removeEventListener(APP_UPDATE_EVENT, onUpdateEvent);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', runCheck);
+      window.clearInterval(interval);
+    };
+  }, [showToast]);
 
   const myExistingProfile =
     user && !isSystemSuperAdmin
@@ -2688,10 +2914,11 @@ function MainApp() {
           isPending={isPendingApproval}
           isOpenMobile={sidebarOpenMobile}
           isCollapsed={sidebarCollapsed}
-          unreadNotices={unreadNotices + adminUnreadCount}
+          unreadNotices={unreadNotices + adminUnreadCount + (appUpdate ? 1 : 0)}
           adminUnreadCount={adminUnreadCount}
           notificationsEnabled={notificationsEnabled}
           isInstalled={isInstalled}
+          hasAppUpdate={Boolean(appUpdate)}
           onNavigate={handleNavigate}
           onChangeLang={setLang}
           onCloseMobile={() => setSidebarOpenMobile(false)}
@@ -2775,10 +3002,18 @@ function MainApp() {
                 opinionMessages={opinionMessages}
                 members={members}
                 pendingMembers={pendingMembersList}
+                adminNotifications={realIsAdmin ? adminNotifications : []}
+                appUpdate={appUpdate}
                 lastReadAt={lastReadNotificationsAt}
                 onMarkAsRead={handleMarkNotificationsPanelRead}
+                onClearCache={handleClearCache}
                 onNavigate={handleNavigate}
                 onGoToPendingApprovals={handleGoToPendingApprovals}
+                onGoToAdminNotifications={() => {
+                  if (!realIsAdmin) return;
+                  setActivePage('admin');
+                  setFocusAdminNotificationsToken((prev) => prev + 1);
+                }}
                 onGoToPostNotice={handleGoToPostNotice}
                 onGoToOpinionTopic={handleGoToOpinionTopic}
               />
@@ -3034,6 +3269,7 @@ function MainApp() {
               onSeedToFirestore={handleSeedToFirestore}
               focusPendingToken={focusPendingToken}
               focusNoticesToken={focusNoticesToken}
+              focusAdminNotificationsToken={focusAdminNotificationsToken}
             />
           )}
         </main>
