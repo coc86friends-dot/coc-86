@@ -56,6 +56,7 @@ import {
 import { TranslateButton } from '../components/PWAInstallBanner';
 import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
 import { AssistantAdminPermissionsModal } from '../components/AssistantAdminPermissionsModal';
+import { DriveBackupButton } from '../components/DriveBackupButton';
 import { isApprovedRegistration, isPendingRegistration } from '../utils/memberStatus';
 
 interface AdminPageProps {
@@ -136,6 +137,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const canNotices = isRealSuperAdmin || permissions.notices;
   const canFormConfig = isRealSuperAdmin || permissions.formConfig;
   const canHistory = isRealSuperAdmin || permissions.history;
+  const canBackupDrive = isRealSuperAdmin || permissions.gallery || permissions.members;
 
   const [tab, setTab] = useState<AdminTab>(() =>
     canMembers
@@ -754,14 +756,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {t(lang, 'অ্যাডমিন প্যানেল', 'Admin Panel')}
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAddMemberModal(true)}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>{t(lang, '+ নতুন সদস্য যোগ করুন', '+ Add New Member')}</span>
-        </button>
+        <div className="flex flex-wrap items-start sm:items-end justify-start sm:justify-end gap-2.5 shrink-0">
+          {canBackupDrive && (
+            <DriveBackupButton lang={lang} members={members} compact />
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAddMemberModal(true)}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>{t(lang, '+ নতুন সদস্য যোগ করুন', '+ Add New Member')}</span>
+          </button>
+        </div>
       </div>
 
       {statusMsg && (

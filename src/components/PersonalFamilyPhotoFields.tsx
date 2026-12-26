@@ -18,6 +18,7 @@ import { getSafeAvatarSrc, t } from '../utils/translations';
 import { compressGeneralImage, formatBytesKB } from '../utils/mediaOptimizer';
 import { deleteMemberPhoto, uploadMemberPhoto } from '../utils/memberStorage';
 import { downloadImageFile } from '../utils/downloadHelper';
+import { rememberPhotoBase64 } from '../utils/driveBackup';
 
 interface PersonalFamilyPhotoFieldsProps {
   lang: Language;
@@ -87,6 +88,7 @@ export const PersonalFamilyPhotoFields: React.FC<PersonalFamilyPhotoFieldsProps>
       });
 
       const uploaded = await uploadMemberPhoto(memberId, kind, processed);
+      rememberPhotoBase64(uploaded.url, processed.dataUrl);
       onChange(uploaded.url);
       const sizeText = formatBytesKB(processed.sizeBytes, lang);
       const dimText = `${processed.width}×${processed.height}px`;

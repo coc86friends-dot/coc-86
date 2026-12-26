@@ -83,6 +83,11 @@ import {
   normalizeUserDocToMemberProfile,
 } from './utils/memberStatus';
 import {
+  backupMemberPhotoToDrive,
+  getDriveMemberName,
+  isFreshPhotoUpload,
+} from './utils/driveBackup';
+import {
   clearAppCacheAndReload,
   useOnlineStatus,
   usePWAInstall,
@@ -1689,6 +1694,37 @@ function MainApp() {
         customFieldsEn: patch.customFieldsEn || {},
         updatedAt: serverTimestamp(),
       });
+      const driveMemberName = getDriveMemberName({
+        fullNameEn: patch.fullNameEn,
+        fullNameBn: patch.fullNameBn,
+        nickname: patch.nickname,
+      });
+      const nextSingle = (patch.singlePhotoUrl || '').trim();
+      if (
+        nextSingle &&
+        (isFreshPhotoUpload(nextSingle) ||
+          nextSingle !== (target.singlePhotoUrl || '').trim())
+      ) {
+        void backupMemberPhotoToDrive({
+          memberId: id,
+          memberName: driveMemberName,
+          photoType: 'single',
+          photoUrl: nextSingle,
+        });
+      }
+      const nextFamily = (patch.familyPhotoUrl || '').trim();
+      if (
+        nextFamily &&
+        (isFreshPhotoUpload(nextFamily) ||
+          nextFamily !== (target.familyPhotoUrl || '').trim())
+      ) {
+        void backupMemberPhotoToDrive({
+          memberId: id,
+          memberName: driveMemberName,
+          photoType: 'family',
+          photoUrl: nextFamily,
+        });
+      }
       showToast(t(lang, 'প্রোফাইল সফলভাবে আপডেট হয়েছে।', 'Profile updated successfully.'));
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
@@ -1787,6 +1823,27 @@ function MainApp() {
       const nextApprovedCount =
         members.filter((m) => m.approvalStatus === 'approved').length + 1;
       await syncPublicMemberCount(nextApprovedCount);
+      const driveMemberName = getDriveMemberName({
+        fullNameEn: data.fullNameEn,
+        fullNameBn: data.fullNameBn,
+        nickname: data.nickname,
+      });
+      if ((data.singlePhotoUrl || '').trim()) {
+        void backupMemberPhotoToDrive({
+          memberId: id,
+          memberName: driveMemberName,
+          photoType: 'single',
+          photoUrl: data.singlePhotoUrl!.trim(),
+        });
+      }
+      if ((data.familyPhotoUrl || '').trim()) {
+        void backupMemberPhotoToDrive({
+          memberId: id,
+          memberName: driveMemberName,
+          photoType: 'family',
+          photoUrl: data.familyPhotoUrl!.trim(),
+        });
+      }
       showToast(
         t(
           lang,
@@ -1843,6 +1900,37 @@ function MainApp() {
         customFieldsEn: data.customFieldsEn || {},
         updatedAt: serverTimestamp(),
       });
+      const driveMemberName = getDriveMemberName({
+        fullNameEn: data.fullNameEn,
+        fullNameBn: data.fullNameBn,
+        nickname: data.nickname,
+      });
+      const nextSingle = (data.singlePhotoUrl || '').trim();
+      if (
+        nextSingle &&
+        (isFreshPhotoUpload(nextSingle) ||
+          nextSingle !== (target?.singlePhotoUrl || '').trim())
+      ) {
+        void backupMemberPhotoToDrive({
+          memberId: id,
+          memberName: driveMemberName,
+          photoType: 'single',
+          photoUrl: nextSingle,
+        });
+      }
+      const nextFamily = (data.familyPhotoUrl || '').trim();
+      if (
+        nextFamily &&
+        (isFreshPhotoUpload(nextFamily) ||
+          nextFamily !== (target?.familyPhotoUrl || '').trim())
+      ) {
+        void backupMemberPhotoToDrive({
+          memberId: id,
+          memberName: driveMemberName,
+          photoType: 'family',
+          photoUrl: nextFamily,
+        });
+      }
       showToast(t(lang, 'সদস্যের প্রোফাইল আপডেট হয়েছে।', 'Member profile updated.'));
     } catch (err) {
       const msg = (err as { message?: string })?.message || 'Firestore update failed';
@@ -3331,8 +3419,10 @@ function MainApp() {
             <FriendsPhotosPage
               lang={lang}
               members={approvedMembersList}
+              allMembers={members}
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
+              isAdmin={currentPermissions.gallery || currentPermissions.members}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
               onGoToMyProfile={!isSystemSuperAdmin ? () => handleNavigate('profile') : undefined}
