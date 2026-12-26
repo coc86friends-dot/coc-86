@@ -180,8 +180,8 @@ export const FriendsFamilyPhotosPage: React.FC<FriendsFamilyPhotosPageProps> = (
         <p className="leading-snug">
           {t(
             lang,
-            'গোপনীয়তা সুরক্ষা: এই পাতার কোনো পারিবারিক ছবি সাধারণ সদস্যরা ডাউনলোড, সেভ বা শেয়ার করতে পারবেন না। শুধুমাত্র COC 86 পরিবারের অনুমোদিত বন্ধুদের দেখার জন্য এটি সংরক্ষিত।',
-            'Privacy Protection: Family photos cannot be downloaded, saved, or shared by regular members. They are strictly for viewing by approved COC 86 batchmates.'
+            'গোপনীয়তা সুরক্ষা: পাতার কোনো পারিবারিক ছবি সাধারণ সদস্যরা ডাউনলোড, সেভ বা শেয়ার করতে পারবেন না।',
+            'Privacy Protection: Regular members cannot download, save, or share any family photos on this page.'
           )}
         </p>
       </div>
