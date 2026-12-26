@@ -1,6 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ShieldCheck, X, Trash2, Check, Loader2 } from 'lucide-react';
+import {
+  ShieldCheck,
+  X,
+  Trash2,
+  Check,
+  Loader2,
+  ChevronDown,
+  Search,
+} from 'lucide-react';
 import { AdminPermissions, Language, MemberProfile } from '../types';
 import {
   ADMIN_PERMISSION_LIST,
@@ -20,6 +28,25 @@ interface AssistantAdminPermissionsModalProps {
   onRevoke?: (member: MemberProfile) => Promise<void>;
 }
 
+function parseCocCodeNumber(code?: string): number {
+  if (!code) return Number.MAX_SAFE_INTEGER;
+  const match = code.match(/\d+/);
+  return match ? parseInt(match[0], 10) : Number.MAX_SAFE_INTEGER;
+}
+
+function formatMemberOptionLabel(m: MemberProfile, lang: Language): string {
+  const code = (m.memberCode || '').trim();
+  const codePrefix = code ? `[${code}] ` : '';
+  const fullName = (
+    lang === 'bn'
+      ? m.fullNameBn || m.fullNameEn
+      : m.fullNameEn || m.fullNameBn
+  )?.trim() || '';
+  const nick = (m.nickname || '').trim();
+  const nickSuffix = nick ? ` (${nick})` : '';
+  return `${codePrefix}${fullName}${nickSuffix}`.trim();
+}
+
 export const AssistantAdminPermissionsModal: React.FC<AssistantAdminPermissionsModalProps> = ({
   lang,
   isOpen,
@@ -32,39 +59,96 @@ export const AssistantAdminPermissionsModal: React.FC<AssistantAdminPermissionsM
   onRevoke,
 }) => {
   const [selectedMemberId, setSelectedMemberId] = useState<string>('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [memberSearch, setMemberSearch] = useState('');
   const [permissions, setPermissions] = useState<AdminPermissions>(
     DEFAULT_ASSISTANT_ADMIN_PERMISSIONS
   );
   const [saving, setSaving] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [error, setError] = useState('');
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  const sortedCandidates = useMemo(() => {
+    return [...candidateMembers].sort((a, b) => {
+      const na = parseCocCodeNumber(a.memberCode);
+      const nb = parseCocCodeNumber(b.memberCode);
+      if (na !== nb) return na - nb;
+      const nameA = (
+        lang === 'bn' ? a.fullNameBn || a.fullNameEn : a.fullNameEn || a.fullNameBn
+      ) || '';
+      const nameB = (
+        lang === 'bn' ? b.fullNameBn || b.fullNameEn : b.fullNameEn || b.fullNameBn
+      ) || '';
+      return nameA.localeCompare(nameB);
+    });
+  }, [candidateMembers, lang]);
+
+  const filteredCandidates = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return sortedCandidates;
+    return sortedCandidates.filter((m) => {
+      const hay = [
+        m.memberCode,
+        m.fullNameBn,
+        m.fullNameEn,
+        m.nickname,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [sortedCandidates, memberSearch]);
 
   useEffect(() => {
     if (!isOpen) return;
     setError('');
     setConfirmRevoke(false);
     setSaving(false);
+    setDropdownOpen(false);
+    setMemberSearch('');
     setPermissions(
       initialPermissions
         ? { ...DEFAULT_ASSISTANT_ADMIN_PERMISSIONS, ...initialPermissions }
         : { ...DEFAULT_ASSISTANT_ADMIN_PERMISSIONS }
     );
-    setSelectedMemberId(member?.id || candidateMembers[0]?.id || '');
-  }, [isOpen, member, initialPermissions, candidateMembers]);
+    setSelectedMemberId(member?.id || sortedCandidates[0]?.id || '');
+  }, [isOpen, member, initialPermissions, sortedCandidates]);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node)
+      ) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [dropdownOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) onClose();
+      if (e.key === 'Escape') {
+        if (dropdownOpen) {
+          setDropdownOpen(false);
+        } else if (!saving) {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, saving, onClose]);
+  }, [isOpen, saving, dropdownOpen, onClose]);
 
   if (!isOpen || typeof document === 'undefined') return null;
 
   const targetMember =
-    member || candidateMembers.find((m) => m.id === selectedMemberId) || null;
+    member || sortedCandidates.find((m) => m.id === selectedMemberId) || null;
 
   const toggle = (key: keyof AdminPermissions) => {
     setPermissions((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -168,7 +252,7 @@ export const AssistantAdminPermissionsModal: React.FC<AssistantAdminPermissionsM
               <label className="block text-sm font-semibold text-[#0F294A]">
                 {t(lang, 'সদস্য নির্বাচন করুন *', 'Select Approved Member *')}
               </label>
-              {candidateMembers.length === 0 ? (
+              {sortedCandidates.length === 0 ? (
                 <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
                   {t(
                     lang,
@@ -177,21 +261,90 @@ export const AssistantAdminPermissionsModal: React.FC<AssistantAdminPermissionsM
                   )}
                 </p>
               ) : (
-                <select
-                  value={selectedMemberId}
-                  onChange={(e) => setSelectedMemberId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#116530]"
-                >
-                  {candidateMembers.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.memberCode ? `[${m.memberCode}] ` : ''}
-                      {lang === 'bn'
-                        ? `${m.fullNameBn || m.fullNameEn} (${m.nickname})`
-                        : `${m.fullNameEn || m.fullNameBn} (${m.nickname})`}{' '}
-                      — {m.email}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative" ref={dropdownRef}>
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={dropdownOpen}
+                    onClick={() => setDropdownOpen((open) => !open)}
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm bg-white text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                      dropdownOpen
+                        ? 'border-[#116530] ring-2 ring-[#116530]/25'
+                        : 'border-slate-300 hover:border-slate-400'
+                    }`}
+                  >
+                    <span className="truncate text-[#0F172A] font-medium">
+                      {targetMember
+                        ? formatMemberOptionLabel(targetMember, lang)
+                        : t(lang, 'সদস্য নির্বাচন করুন...', 'Select a member...')}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
+                        dropdownOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {dropdownOpen && (
+                    <div className="mt-1.5 rounded-xl border border-slate-300 bg-white shadow-lg overflow-hidden">
+                      <div className="p-2 border-b border-slate-200 bg-slate-50">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="search"
+                            value={memberSearch}
+                            onChange={(e) => setMemberSearch(e.target.value)}
+                            placeholder={t(
+                              lang,
+                              'কোড, নাম বা ডাকনাম দিয়ে খুঁজুন...',
+                              'Search by code, name, or nickname...'
+                            )}
+                            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#116530]/30 focus:border-[#116530]"
+                          />
+                        </div>
+                      </div>
+
+                      <ul
+                        role="listbox"
+                        className="max-h-56 overflow-y-auto divide-y divide-slate-100"
+                      >
+                        {filteredCandidates.length === 0 ? (
+                          <li className="px-3.5 py-3 text-sm text-slate-500 text-center">
+                            {t(lang, 'কোনো সদস্য পাওয়া যায়নি।', 'No matching member found.')}
+                          </li>
+                        ) : (
+                          filteredCandidates.map((m) => {
+                            const isSelected = m.id === selectedMemberId;
+                            return (
+                              <li key={m.id} role="option" aria-selected={isSelected}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedMemberId(m.id);
+                                    setDropdownOpen(false);
+                                    setMemberSearch('');
+                                  }}
+                                  className={`w-full px-3.5 py-2.5 text-left text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-emerald-50 text-[#116530] font-semibold'
+                                      : 'text-[#0F172A] hover:bg-slate-50 font-normal'
+                                  }`}
+                                >
+                                  <span className="leading-snug break-words">
+                                    {formatMemberOptionLabel(m, lang)}
+                                  </span>
+                                  {isSelected && (
+                                    <Check className="w-4 h-4 text-[#116530] shrink-0" />
+                                  )}
+                                </button>
+                              </li>
+                            );
+                          })
+                        )}
+                      </ul>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}
