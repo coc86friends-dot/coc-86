@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, X, MapPin } from 'lucide-react';
 import { DepartedFriend, Language } from '../types';
-import { HERITAGE_IMAGES } from '../data/seedData';
 import { t } from '../utils/translations';
 import { TranslateButton } from '../components/PWAInstallBanner';
 
@@ -30,6 +29,7 @@ export const MemorialPage: React.FC<MemorialPageProps> = ({
   const [tributeBn, setTributeBn] = useState('');
   const [tributeEn, setTributeEn] = useState('');
   const [saving, setSaving] = useState(false);
+  const [bannerHidden, setBannerHidden] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,8 +63,12 @@ export const MemorialPage: React.FC<MemorialPageProps> = ({
     <div className="max-w-5xl mx-auto space-y-10 pb-16">
       {/* Header Banner */}
       <section className="relative overflow-hidden rounded-2xl border border-slate-200 bg-[#0F172A] text-white">
-        <div className="grid grid-cols-1 md:grid-cols-12 items-stretch">
-          <div className="md:col-span-7 p-8 md:p-10 flex flex-col justify-center">
+        <div className="grid grid-cols-1 md:grid-cols-12 items-center">
+          <div
+            className={`${
+              bannerHidden ? 'md:col-span-12' : 'md:col-span-7'
+            } p-6 sm:p-8 md:p-10 flex flex-col justify-center`}
+          >
             <p className="text-sm font-medium text-[#F4A261]">
               {t(lang, 'বিনম্র শ্রদ্ধা ও দোয়া', 'Forever in Our Prayers & Hearts')}
             </p>
@@ -90,15 +94,22 @@ export const MemorialPage: React.FC<MemorialPageProps> = ({
               </div>
             )}
           </div>
-          <div className="md:col-span-5 relative min-h-[220px]">
-            <img
-              src={HERITAGE_IMAGES.memorialCandle}
-              alt="Memorial brass lamp and jasmine flowers"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-[#0F172A] via-[#0F172A]/25 to-transparent" />
-          </div>
+          {!bannerHidden && (
+            <div className="md:col-span-5 px-6 pb-6 md:p-5 md:pl-0">
+              <div className="relative mt-4 md:mt-0 rounded-xl overflow-hidden bg-[#0F172A]">
+                <img
+                  src="/memorial-banner.jpg"
+                  alt={t(lang, 'বিনম্র শ্রদ্ধা ও দোয়া', 'In Loving Memory')}
+                  onError={() => setBannerHidden(true)}
+                  className="w-full h-48 sm:h-56 md:h-64 object-cover object-bottom rounded-xl block"
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-xl bg-gradient-to-t md:bg-gradient-to-r from-[#0F172A]/45 via-transparent to-transparent"
+                />
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
