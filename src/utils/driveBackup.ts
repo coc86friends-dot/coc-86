@@ -1,4 +1,3 @@
-import { MemberProfile } from '../types';
 import { getSafeAvatarSrc } from './translations';
 
 export const DRIVE_BACKUP_SCRIPT_URL =
@@ -11,30 +10,6 @@ export interface DriveBackupPayload {
   memberName: string;
   photoType: DrivePhotoType;
   imageBase64: string;
-}
-
-export interface DriveBackupTask {
-  memberId: string;
-  memberName: string;
-  photoType: DrivePhotoType;
-  photoUrl: string;
-}
-
-export interface DriveBackupProgress {
-  current: number;
-  total: number;
-  synced: number;
-  skipped: number;
-  memberName: string;
-  photoType: DrivePhotoType;
-}
-
-export interface DriveBackupSummary {
-  total: number;
-  synced: number;
-  skipped: number;
-  singleSynced: number;
-  familySynced: number;
 }
 
 // General cache of compressed data URLs keyed by their stored URL (avoids re-downloading on backup)
@@ -202,86 +177,4 @@ export async function backupMemberPhotoToDrive(params: {
     );
     return false;
   }
-}
-
-export function collectDriveBackupTasks(members: MemberProfile[]): DriveBackupTask[] {
-  const tasks: DriveBackupTask[] = [];
-  for (const member of members) {
-    if (member.isSample) continue;
-    const memberName = getDriveMemberName(member);
-
-    const singleSrc = getSafeAvatarSrc(member.singlePhotoUrl);
-    if (singleSrc) {
-      tasks.push({
-        memberId: member.id,
-        memberName,
-        photoType: 'single',
-        photoUrl: singleSrc,
-      });
-    }
-
-    const familySrc = getSafeAvatarSrc(member.familyPhotoUrl);
-    if (familySrc) {
-      tasks.push({
-        memberId: member.id,
-        memberName,
-        photoType: 'family',
-        photoUrl: familySrc,
-      });
-    }
-  }
-  return tasks;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
- * Sequentially backs up all existing single & family photos to Google Drive
- * via the deployed Google Apps Script Web App with live progress updates.
- */
-export async function backupAllMemberPhotosToDrive(
-  members: MemberProfile[],
-  onProgress?: (progress: DriveBackupProgress) => void
-): Promise<DriveBackupSummary> {
-  const tasks = collectDriveBackupTasks(members);
-  const total = tasks.length;
-  let synced = 0;
-  let skipped = 0;
-  let singleSynced = 0;
-  let familySynced = 0;
-
-  for (let i = 0; i < total; i++) {
-    const task = tasks[i];
-    onProgress?.({
-      current: i + 1,
-      total,
-      synced,
-      skipped,
-      memberName: task.memberName,
-      photoType: task.photoType,
-    });
-
-    const ok = await backupMemberPhotoToDrive({
-      memberId: task.memberId,
-      memberName: task.memberName,
-      photoType: task.photoType,
-      photoUrl: task.photoUrl,
-    });
-
-    if (ok) {
-      synced += 1;
-      if (task.photoType === 'single') singleSynced += 1;
-      else familySynced += 1;
-    } else {
-      skipped += 1;
-    }
-
-    if (i < total - 1) {
-      await sleep(320);
-    }
-  }
-
-  return { total, synced, skipped, singleSynced, familySynced };
 }

@@ -11,15 +11,12 @@ import {
 import { Language, MemberProfile } from '../types';
 import { getSafeAvatarSrc, t } from '../utils/translations';
 import { PrivacyLockCard } from '../components/PrivacyLockCard';
-import { DriveBackupButton } from '../components/DriveBackupButton';
 
 interface FriendsPhotosPageProps {
   lang: Language;
   members: MemberProfile[];
-  allMembers?: MemberProfile[];
   canViewPrivate: boolean;
   isSignedIn: boolean;
-  isAdmin?: boolean;
   onGoToLogin: () => void;
   onOpenRegister: () => void;
   onGoToMyProfile?: () => void;
@@ -37,10 +34,8 @@ function localizeNumber(val: number | string, lang: Language): string {
 export const FriendsPhotosPage: React.FC<FriendsPhotosPageProps> = ({
   lang,
   members,
-  allMembers,
   canViewPrivate,
   isSignedIn,
-  isAdmin = false,
   onGoToLogin,
   onOpenRegister,
   onGoToMyProfile,
@@ -162,26 +157,15 @@ export const FriendsPhotosPage: React.FC<FriendsPhotosPageProps> = ({
           </p>
         </div>
 
-        {(isAdmin || onGoToMyProfile) && (
-          <div className="flex flex-wrap items-start sm:items-end justify-start sm:justify-end gap-2.5 shrink-0">
-            {isAdmin && (
-              <DriveBackupButton
-                lang={lang}
-                members={allMembers ?? members}
-                compact
-              />
-            )}
-            {onGoToMyProfile && (
-              <button
-                type="button"
-                onClick={onGoToMyProfile}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold transition-colors cursor-pointer shrink-0"
-              >
-                <Camera className="w-4 h-4" />
-                {t(lang, 'আমার ছবি আপলোড করুন', 'Upload My Photo')}
-              </button>
-            )}
-          </div>
+        {onGoToMyProfile && (
+          <button
+            type="button"
+            onClick={onGoToMyProfile}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold transition-colors cursor-pointer shrink-0"
+          >
+            <Camera className="w-4 h-4" />
+            {t(lang, 'আমার ছবি আপলোড করুন', 'Upload My Photo')}
+          </button>
         )}
       </div>
 

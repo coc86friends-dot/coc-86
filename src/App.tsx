@@ -3441,10 +3441,8 @@ function MainApp() {
             <FriendsPhotosPage
               lang={lang}
               members={approvedMembersList}
-              allMembers={members}
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
-              isAdmin={currentPermissions.gallery || currentPermissions.members}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
               onGoToMyProfile={!isSystemSuperAdmin ? () => handleNavigate('profile') : undefined}
@@ -3455,7 +3453,6 @@ function MainApp() {
             <FriendsFamilyPhotosPage
               lang={lang}
               members={approvedMembersList}
-              allMembers={members}
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
               isAdmin={currentPermissions.gallery}
