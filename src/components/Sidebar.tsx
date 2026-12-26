@@ -6,6 +6,7 @@ import {
   Users,
   HeartHandshake,
   Image as ImageIcon,
+  Images,
   UserSquare2,
   Video,
   Sparkles,
@@ -238,6 +239,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <>
               <span className="flex-1 truncate">
                 {t(lang, 'বন্ধুদের একক ছবি', "Friends' Single Photos")}
+              </span>
+              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          disabled={isPending}
+          aria-disabled={isPending}
+          onClick={() => handleSelect('familyPhotos')}
+          className={navItemClass(activePage === 'familyPhotos', isPending)}
+          title={lockedTitle(t(lang, 'বন্ধুদের পারিবারিক ছবি', "Friends' Family Photos"))}
+        >
+          <Images className="w-5 h-5 shrink-0" />
+          {!isCollapsed && (
+            <>
+              <span className="flex-1 truncate">
+                {t(lang, 'বন্ধুদের পারিবারিক ছবি', "Friends' Family Photos")}
               </span>
               {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
             </>

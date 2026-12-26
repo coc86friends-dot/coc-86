@@ -119,6 +119,7 @@ import { DirectoryPage } from './pages/DirectoryPage';
 import { MemorialPage } from './pages/MemorialPage';
 import { PhotoGalleryPage } from './pages/PhotoGalleryPage';
 import { FriendsPhotosPage } from './pages/FriendsPhotosPage';
+import { FriendsFamilyPhotosPage } from './pages/FriendsFamilyPhotosPage';
 import { VideoGalleryPage } from './pages/VideoGalleryPage';
 import { CreativeWorksPage } from './pages/CreativeWorksPage';
 import { OpinionPage } from './pages/OpinionPage';
@@ -638,6 +639,9 @@ function MainApp() {
               ...(raw as Omit<MemberProfile, 'id'>),
               id: d.id,
               sourceCollection: 'members' as const,
+              approvedAt: toIsoTimestamp(raw.approvedAt),
+              singlePhotoUpdatedAt: toIsoTimestamp(raw.singlePhotoUpdatedAt),
+              familyPhotoUpdatedAt: toIsoTimestamp(raw.familyPhotoUpdatedAt),
               createdAt: toIsoTimestamp(raw.createdAt),
               updatedAt: toIsoTimestamp(raw.updatedAt),
             };
@@ -703,6 +707,9 @@ function MainApp() {
               ...(raw as Omit<MemberProfile, 'id'>),
               id: d.id,
               sourceCollection: 'members' as const,
+              approvedAt: toIsoTimestamp(raw.approvedAt),
+              singlePhotoUpdatedAt: toIsoTimestamp(raw.singlePhotoUpdatedAt),
+              familyPhotoUpdatedAt: toIsoTimestamp(raw.familyPhotoUpdatedAt),
               createdAt: toIsoTimestamp(raw.createdAt),
               updatedAt: toIsoTimestamp(raw.updatedAt),
             };
@@ -1666,8 +1673,20 @@ function MainApp() {
     if (!user || !target || (target.ownerUid !== user.uid && !currentPermissions.members)) {
       return;
     }
+    const nextSingle = (patch.singlePhotoUrl || '').trim();
+    const nextFamily = (patch.familyPhotoUrl || '').trim();
+    const singleChanged = Boolean(
+      nextSingle &&
+        (isFreshPhotoUpload(nextSingle) ||
+          nextSingle !== (target.singlePhotoUrl || '').trim())
+    );
+    const familyChanged = Boolean(
+      nextFamily &&
+        (isFreshPhotoUpload(nextFamily) ||
+          nextFamily !== (target.familyPhotoUrl || '').trim())
+    );
     try {
-      await updateDoc(doc(db, 'members', id), {
+      const updatePayload: Record<string, unknown> = {
         fullNameEn: patch.fullNameEn,
         fullNameBn: patch.fullNameBn,
         nickname: patch.nickname,
@@ -1688,23 +1707,21 @@ function MainApp() {
         daughterName: patch.daughterName || '',
         daughterNameEn: patch.daughterNameEn || '',
         photoUrl: patch.photoUrl || '',
-        singlePhotoUrl: patch.singlePhotoUrl || '',
-        familyPhotoUrl: patch.familyPhotoUrl || '',
+        singlePhotoUrl: nextSingle,
+        familyPhotoUrl: nextFamily,
         customFields: patch.customFields || {},
         customFieldsEn: patch.customFieldsEn || {},
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (singleChanged) updatePayload.singlePhotoUpdatedAt = serverTimestamp();
+      if (familyChanged) updatePayload.familyPhotoUpdatedAt = serverTimestamp();
+      await updateDoc(doc(db, 'members', id), updatePayload);
       const driveMemberName = getDriveMemberName({
         fullNameEn: patch.fullNameEn,
         fullNameBn: patch.fullNameBn,
         nickname: patch.nickname,
       });
-      const nextSingle = (patch.singlePhotoUrl || '').trim();
-      if (
-        nextSingle &&
-        (isFreshPhotoUpload(nextSingle) ||
-          nextSingle !== (target.singlePhotoUrl || '').trim())
-      ) {
+      if (singleChanged) {
         void backupMemberPhotoToDrive({
           memberId: id,
           memberName: driveMemberName,
@@ -1712,12 +1729,7 @@ function MainApp() {
           photoUrl: nextSingle,
         });
       }
-      const nextFamily = (patch.familyPhotoUrl || '').trim();
-      if (
-        nextFamily &&
-        (isFreshPhotoUpload(nextFamily) ||
-          nextFamily !== (target.familyPhotoUrl || '').trim())
-      ) {
+      if (familyChanged) {
         void backupMemberPhotoToDrive({
           memberId: id,
           memberName: driveMemberName,
@@ -1817,6 +1829,9 @@ function MainApp() {
         approvalStatus: 'approved',
         role,
         memberCode: assignedCode,
+        approvedAt: serverTimestamp(),
+        ...((data.singlePhotoUrl || '').trim() ? { singlePhotoUpdatedAt: serverTimestamp() } : {}),
+        ...((data.familyPhotoUrl || '').trim() ? { familyPhotoUpdatedAt: serverTimestamp() } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1872,8 +1887,20 @@ function MainApp() {
       );
       return;
     }
+    const nextSingle = (data.singlePhotoUrl || '').trim();
+    const nextFamily = (data.familyPhotoUrl || '').trim();
+    const singleChanged = Boolean(
+      nextSingle &&
+        (isFreshPhotoUpload(nextSingle) ||
+          nextSingle !== (target?.singlePhotoUrl || '').trim())
+    );
+    const familyChanged = Boolean(
+      nextFamily &&
+        (isFreshPhotoUpload(nextFamily) ||
+          nextFamily !== (target?.familyPhotoUrl || '').trim())
+    );
     try {
-      await updateDoc(doc(db, 'members', id), {
+      const updatePayload: Record<string, unknown> = {
         fullNameEn: data.fullNameEn,
         fullNameBn: data.fullNameBn,
         nickname: data.nickname,
@@ -1894,23 +1921,21 @@ function MainApp() {
         daughterName: data.daughterName || '',
         daughterNameEn: data.daughterNameEn || '',
         photoUrl: data.photoUrl || '',
-        singlePhotoUrl: data.singlePhotoUrl || '',
-        familyPhotoUrl: data.familyPhotoUrl || '',
+        singlePhotoUrl: nextSingle,
+        familyPhotoUrl: nextFamily,
         customFields: data.customFields || {},
         customFieldsEn: data.customFieldsEn || {},
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (singleChanged) updatePayload.singlePhotoUpdatedAt = serverTimestamp();
+      if (familyChanged) updatePayload.familyPhotoUpdatedAt = serverTimestamp();
+      await updateDoc(doc(db, 'members', id), updatePayload);
       const driveMemberName = getDriveMemberName({
         fullNameEn: data.fullNameEn,
         fullNameBn: data.fullNameBn,
         nickname: data.nickname,
       });
-      const nextSingle = (data.singlePhotoUrl || '').trim();
-      if (
-        nextSingle &&
-        (isFreshPhotoUpload(nextSingle) ||
-          nextSingle !== (target?.singlePhotoUrl || '').trim())
-      ) {
+      if (singleChanged) {
         void backupMemberPhotoToDrive({
           memberId: id,
           memberName: driveMemberName,
@@ -1918,12 +1943,7 @@ function MainApp() {
           photoUrl: nextSingle,
         });
       }
-      const nextFamily = (data.familyPhotoUrl || '').trim();
-      if (
-        nextFamily &&
-        (isFreshPhotoUpload(nextFamily) ||
-          nextFamily !== (target?.familyPhotoUrl || '').trim())
-      ) {
+      if (familyChanged) {
         void backupMemberPhotoToDrive({
           memberId: id,
           memberName: driveMemberName,
@@ -1978,6 +1998,7 @@ function MainApp() {
           isApproved: true,
           role: nextRole,
           memberCode: assignedCode,
+          approvedAt: serverTimestamp(),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1988,6 +2009,7 @@ function MainApp() {
           approved: true,
           isApproved: true,
           memberCode: assignedCode,
+          approvedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
         if (shouldPromoteSuperAdmin && nextRole !== target.role) {
@@ -3423,6 +3445,20 @@ function MainApp() {
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
               isAdmin={currentPermissions.gallery || currentPermissions.members}
+              onGoToLogin={handleGoToLogin}
+              onOpenRegister={() => handleNavigate('register')}
+              onGoToMyProfile={!isSystemSuperAdmin ? () => handleNavigate('profile') : undefined}
+            />
+          )}
+
+          {activePage === 'familyPhotos' && !isPendingApproval && (
+            <FriendsFamilyPhotosPage
+              lang={lang}
+              members={approvedMembersList}
+              allMembers={members}
+              canViewPrivate={effectiveCanViewPrivate}
+              isSignedIn={!!user}
+              isAdmin={currentPermissions.gallery}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
               onGoToMyProfile={!isSystemSuperAdmin ? () => handleNavigate('profile') : undefined}

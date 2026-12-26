@@ -79,6 +79,7 @@ export type PageId =
   | 'memorial'
   | 'photos'
   | 'singlePhotos'
+  | 'familyPhotos'
   | 'videos'
   | 'creative'
   | 'opinion'
@@ -150,6 +151,9 @@ export interface MemberProfile {
   memberCode?: string;
   isSample?: boolean;
   sourceCollection?: 'members' | 'users';
+  approvedAt?: string;
+  singlePhotoUpdatedAt?: string;
+  familyPhotoUpdatedAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }

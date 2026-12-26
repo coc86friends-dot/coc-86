@@ -139,7 +139,8 @@ service cloud.firestore {
           'designation', 'designationEn', 'spouseName', 'spouseNameEn',
           'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl', 'singlePhotoUrl', 'familyPhotoUrl',
           'customFields', 'customFieldsEn',
-          'approvalStatus', 'status', 'approved', 'isApproved', 'role', 'memberCode', 'isSample', 'createdAt', 'updatedAt'
+          'approvalStatus', 'status', 'approved', 'isApproved', 'role', 'memberCode', 'isSample',
+          'approvedAt', 'singlePhotoUpdatedAt', 'familyPhotoUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerUid) &&
         isStr(data.fullNameEn, 2, 150) &&
@@ -173,6 +174,9 @@ service cloud.firestore {
         (!('isApproved' in data) || data.isApproved is bool) &&
         data.role in ['member', 'assistant_admin', 'super_admin'] &&
         (!('isSample' in data) || data.isSample is bool) &&
+        (!('approvedAt' in data) || data.approvedAt is timestamp) &&
+        (!('singlePhotoUpdatedAt' in data) || data.singlePhotoUpdatedAt is timestamp) &&
+        (!('familyPhotoUpdatedAt' in data) || data.familyPhotoUpdatedAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;
     }
@@ -464,7 +468,8 @@ service cloud.firestore {
             'permanentDistrict', 'permanentCountry', 'profession',
             'designation', 'designationEn', 'spouseName', 'spouseNameEn',
             'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl', 'singlePhotoUrl', 'familyPhotoUrl',
-            'customFields', 'customFieldsEn', 'approvalStatus', 'status', 'approved', 'isApproved', 'memberCode', 'updatedAt'
+            'customFields', 'customFieldsEn', 'approvalStatus', 'status', 'approved', 'isApproved', 'memberCode',
+            'approvedAt', 'singlePhotoUpdatedAt', 'familyPhotoUpdatedAt', 'updatedAt'
           ])
         ) ||
         (
@@ -477,7 +482,8 @@ service cloud.firestore {
             'permanentDistrict', 'permanentCountry', 'profession',
             'designation', 'designationEn', 'spouseName', 'spouseNameEn',
             'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl', 'singlePhotoUrl', 'familyPhotoUrl',
-            'customFields', 'customFieldsEn', 'updatedAt'
+            'customFields', 'customFieldsEn',
+            'singlePhotoUpdatedAt', 'familyPhotoUpdatedAt', 'updatedAt'
           ])
         )
       );

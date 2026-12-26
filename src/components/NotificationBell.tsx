@@ -14,6 +14,8 @@ import {
   RefreshCw,
   ShieldCheck,
   Image as ImageIcon,
+  Images,
+  UserSquare2,
   Video,
   PartyPopper,
 } from 'lucide-react';
@@ -185,6 +187,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     | { kind: 'video'; id: string; timestamp: number; data: VideoItem }
     | { kind: 'work'; id: string; timestamp: number; data: CreativeWork }
     | { kind: 'new_member'; id: string; timestamp: number; data: MemberProfile }
+    | { kind: 'single_photo'; id: string; timestamp: number; data: MemberProfile }
+    | { kind: 'family_photo'; id: string; timestamp: number; data: MemberProfile }
     | { kind: 'opinion_topic'; id: string; timestamp: number; data: OpinionTopic }
     | { kind: 'opinion_message'; id: string; timestamp: number; data: OpinionMessage; topic: OpinionTopic };
 
@@ -224,14 +228,38 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     }
     for (const m of approvedMembers) {
       if (m.isSample || (currentUid && m.ownerUid === currentUid)) continue;
-      const ts = getTimestampMs(m.updatedAt || m.createdAt, m.id);
-      if (!ts) continue;
-      entries.push({
-        kind: 'new_member',
-        id: `welcome-${m.id}`,
-        timestamp: ts,
-        data: m,
-      });
+      // Strictly use approvedAt (set only on Admin approval) or fallback to createdAt — NEVER updatedAt
+      const approvedTs = getTimestampMs(m.approvedAt || m.createdAt, m.id);
+      if (approvedTs) {
+        entries.push({
+          kind: 'new_member',
+          id: `welcome-${m.id}`,
+          timestamp: approvedTs,
+          data: m,
+        });
+      }
+      if (m.singlePhotoUrl && m.singlePhotoUpdatedAt) {
+        const singleTs = getTimestampMs(m.singlePhotoUpdatedAt);
+        if (singleTs) {
+          entries.push({
+            kind: 'single_photo',
+            id: `single-photo-${m.id}-${singleTs}`,
+            timestamp: singleTs,
+            data: m,
+          });
+        }
+      }
+      if (m.familyPhotoUrl && m.familyPhotoUpdatedAt) {
+        const familyTs = getTimestampMs(m.familyPhotoUpdatedAt);
+        if (familyTs) {
+          entries.push({
+            kind: 'family_photo',
+            id: `family-photo-${m.id}-${familyTs}`,
+            timestamp: familyTs,
+            data: m,
+          });
+        }
+      }
     }
     for (const tp of opinionTopics) {
       if (currentUid && tp.authorUid === currentUid) continue;
@@ -694,8 +722,88 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                             <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
                               {t(
                                 lang,
-                                `নতুন বন্ধু যুক্ত হয়েছেন: ${memberName} COC 86 পরিবারে যুক্ত হয়েছেন!`,
-                                `Welcome: ${memberName} joined the COC 86 family!`
+                                `নতুন বন্ধু ${memberName} COC 86 পরিবারে যুক্ত হয়েছেন!`,
+                                `New friend ${memberName} joined the COC 86 family!`
+                              )}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    if (entry.kind === 'single_photo') {
+                      const m = entry.data;
+                      const memberName =
+                        lang === 'bn'
+                          ? m.fullNameBn || m.fullNameEn
+                          : m.fullNameEn || m.fullNameBn;
+                      const timeStr = formatNotificationTime(entry.timestamp, lang);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onNavigate('singlePhotos');
+                          }}
+                          className="w-full text-left px-4 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-[#116530] flex items-center justify-center shrink-0 mt-0.5">
+                            <UserSquare2 className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <span className="text-[#116530] font-semibold">
+                                {t(lang, 'একক ছবি', 'Single Photo')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{timeStr}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
+                              {t(
+                                lang,
+                                `বন্ধু ${memberName} তার একক ছবি আপলোড করেছেন।`,
+                                `Friend ${memberName} uploaded their single photo.`
+                              )}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    if (entry.kind === 'family_photo') {
+                      const m = entry.data;
+                      const memberName =
+                        lang === 'bn'
+                          ? m.fullNameBn || m.fullNameEn
+                          : m.fullNameEn || m.fullNameBn;
+                      const timeStr = formatNotificationTime(entry.timestamp, lang);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onNavigate('familyPhotos');
+                          }}
+                          className="w-full text-left px-4 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-orange-50 border border-orange-200 text-[#D95D24] flex items-center justify-center shrink-0 mt-0.5">
+                            <Images className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <span className="text-[#D95D24] font-semibold">
+                                {t(lang, 'পারিবারিক ছবি', 'Family Photo')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{timeStr}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
+                              {t(
+                                lang,
+                                `বন্ধু ${memberName} তার পরিবারের ছবি আপলোড করেছেন।`,
+                                `Friend ${memberName} uploaded their family photo.`
                               )}
                             </p>
                           </div>
