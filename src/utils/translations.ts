@@ -5,6 +5,7 @@ import {
   Language,
   ProfessionOption,
 } from '../types';
+import { processProfileImage } from './mediaOptimizer';
 
 export const BUILT_IN_OPTIONAL_FIELDS: {
   key: BuiltInOptionalFieldKey;
@@ -372,60 +373,10 @@ export function getSafeAvatarSrc(url?: string): string | null {
   return null;
 }
 
-export function compressImageToDataUrl(
+export async function compressImageToDataUrl(
   file: File,
-  maxSize = 256
+  _maxSize = 400
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      reject(new Error('Please select an image file.'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read the selected image.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Could not decode the selected image.'));
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = maxSize;
-        canvas.height = maxSize;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas context unavailable.'));
-          return;
-        }
-        // Center-crop square for crisp circular avatars
-        const side = Math.min(img.width, img.height);
-        const sx = (img.width - side) / 2;
-        const sy = (img.height - side) / 2;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, maxSize, maxSize);
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, maxSize, maxSize);
-
-        let quality = 0.8;
-        let dataUrl = canvas.toDataURL('image/jpeg', quality);
-        if (dataUrl.length > 90000) {
-          quality = 0.6;
-          dataUrl = canvas.toDataURL('image/jpeg', quality);
-        }
-        if (dataUrl.length > 140000) {
-          const small = document.createElement('canvas');
-          small.width = 192;
-          small.height = 192;
-          const sctx = small.getContext('2d');
-          if (sctx) {
-            sctx.fillStyle = '#FFFFFF';
-            sctx.fillRect(0, 0, 192, 192);
-            sctx.drawImage(canvas, 0, 0, 192, 192);
-            dataUrl = small.toDataURL('image/jpeg', 0.68);
-          }
-        }
-        resolve(dataUrl);
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
+  const result = await processProfileImage(file);
+  return result.dataUrl;
 }
-

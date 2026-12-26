@@ -76,7 +76,7 @@ service cloud.firestore {
           'facebookGroupUrl', 'whatsappGroupUrl', 'updatedAt', 'updatedBy'
         ]) &&
         isOptStr(data, 'logoUrl', 1000) &&
-        isOptStr(data, 'storyBannerUrl', 1000) &&
+        isOptStr(data, 'storyBannerUrl', 300000) &&
         isStr(data.historyTitleEn, 1, 200) &&
         isStr(data.historyTitleBn, 1, 200) &&
         isStr(data.historyBodyEn, 1, 15000) &&
@@ -150,7 +150,7 @@ service cloud.firestore {
         isOptStr(data, 'sonNameEn', 150) &&
         isOptStr(data, 'daughterName', 150) &&
         isOptStr(data, 'daughterNameEn', 150) &&
-        isOptStr(data, 'photoUrl', 150000) &&
+        isOptStr(data, 'photoUrl', 300000) &&
         isOptStr(data, 'memberCode', 24) &&
         (!('customFields' in data) || (data.customFields is map && data.customFields.size() <= 50)) &&
         (!('customFieldsEn' in data) || (data.customFieldsEn is map && data.customFieldsEn.size() <= 50)) &&
@@ -228,7 +228,7 @@ service cloud.firestore {
         isOptStr(data, 'eventDate', 30) &&
         isStr(data.driveUrl, 0, 1000) &&
         (!('photoUrls' in data) || (data.photoUrls is list && data.photoUrls.size() <= 200)) &&
-        isOptStr(data, 'coverImage', 1000) &&
+        isOptStr(data, 'coverImage', 300000) &&
         (!('photoCount' in data) || (data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 10000)) &&
         isValidId(data.authorUid) &&
         data.createdAt is timestamp &&

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Save, Trash2, Upload, UserPlus, X } from 'lucide-react';
+import { Camera, Loader2, Save, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import {
   BloodGroup,
   BuiltInOptionalFieldKey,
@@ -10,11 +10,11 @@ import {
 } from '../types';
 import {
   BLOOD_GROUPS,
-  compressImageToDataUrl,
   getInitials,
   getSafeAvatarSrc,
   t,
 } from '../utils/translations';
+import { formatBytesKB, processProfileImage } from '../utils/mediaOptimizer';
 import {
   OptionalFieldsSection,
   OptionalFieldsState,
@@ -84,6 +84,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
 
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
+  const [photoMeta, setPhotoMeta] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -123,10 +124,16 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     e.target.value = '';
     if (!file) return;
     setPhotoError('');
+    setPhotoMeta('');
     setPhotoBusy(true);
     try {
-      const compressed = await compressImageToDataUrl(file, 256);
-      setPhotoUrl(compressed);
+      const processed = await processProfileImage(file);
+      setPhotoUrl(processed.dataUrl);
+      const sizeText = formatBytesKB(processed.sizeBytes, lang);
+      const faceHint = processed.faceDetected
+        ? t(lang, ' · মুখ শনাক্ত হয়েছে', ' · Face centered')
+        : '';
+      setPhotoMeta(`${t(lang, '৪০০×৪০০px', '400×400px')} · ${sizeText}${faceHint}`);
     } catch {
       setPhotoError(
         t(
@@ -304,15 +311,22 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   onClick={() => fileInputRef.current?.click()}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  <Upload className="w-3.5 h-3.5" />
+                  {photoBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
                   {photoBusy
-                    ? t(lang, 'প্রস্তুত হচ্ছে...', 'Processing...')
+                    ? t(lang, 'ছবি অপ্টিমাইজ হচ্ছে...', 'Optimizing photo...')
                     : t(lang, 'গ্যালারি থেকে ছবি আপলোড', 'Upload Photo')}
                 </button>
                 {photoUrl && (
                   <button
                     type="button"
-                    onClick={() => setPhotoUrl('')}
+                    onClick={() => {
+                      setPhotoUrl('');
+                      setPhotoMeta('');
+                    }}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-slate-300 text-slate-700 hover:bg-rose-50 hover:text-rose-700 text-xs font-medium cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -320,6 +334,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   </button>
                 )}
               </div>
+              {photoMeta && !photoBusy && (
+                <p className="text-[11px] font-medium text-[#116530]">{photoMeta}</p>
+              )}
               <input
                 type="url"
                 value={photoUrl.startsWith('data:') ? '' : photoUrl}

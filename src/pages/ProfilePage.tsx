@@ -15,6 +15,7 @@ import {
   UserPlus,
   Upload,
   Trash2,
+  Loader2,
 } from 'lucide-react';
 import {
   BloodGroup,
@@ -26,7 +27,6 @@ import {
 } from '../types';
 import {
   BLOOD_GROUPS,
-  compressImageToDataUrl,
   formatWhatsAppLink,
   getInitials,
   getLocalizedFieldValue,
@@ -36,6 +36,7 @@ import {
   PROFESSION_OPTIONS,
   t,
 } from '../utils/translations';
+import { formatBytesKB, processProfileImage } from '../utils/mediaOptimizer';
 import {
   OptionalFieldsSection,
   OptionalFieldsState,
@@ -97,6 +98,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   }));
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
+  const [photoMeta, setPhotoMeta] = useState<string>('');
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
   const viewFileInputRef = useRef<HTMLInputElement | null>(null);
   const translateCacheRef = useRef<Record<string, { source: string; promise: Promise<string> }>>({});
@@ -138,10 +140,17 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     e.target.value = '';
     if (!file) return;
     setPhotoError('');
+    setPhotoMeta('');
     setPhotoBusy(true);
     try {
-      const compressed = await compressImageToDataUrl(file, 256);
+      const processed = await processProfileImage(file);
+      const compressed = processed.dataUrl;
       setPhotoUrl(compressed);
+      const sizeText = formatBytesKB(processed.sizeBytes, lang);
+      const faceHint = processed.faceDetected
+        ? t(lang, ' · মুখ শনাক্ত হয়েছে', ' · Face centered')
+        : '';
+      setPhotoMeta(`${t(lang, '৪০০×৪০০px', '400×400px')} · ${sizeText}${faceHint}`);
       if (saveImmediately && profile) {
         await onUpdateProfile({
           fullNameBn: profile.fullNameBn,
@@ -378,15 +387,22 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                   onClick={() => editFileInputRef.current?.click()}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  <Upload className="w-4 h-4" />
+                  {photoBusy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Upload className="w-4 h-4" />
+                  )}
                   {photoBusy
-                    ? t(lang, 'প্রস্তুত হচ্ছে...', 'Processing...')
+                    ? t(lang, 'ছবি অপ্টিমাইজ হচ্ছে...', 'Optimizing photo...')
                     : t(lang, 'গ্যালারি থেকে ছবি আপলোড', 'Upload Photo')}
                 </button>
                 {photoUrl && (
                   <button
                     type="button"
-                    onClick={() => setPhotoUrl('')}
+                    onClick={() => {
+                      setPhotoUrl('');
+                      setPhotoMeta('');
+                    }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-slate-300 text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-sm font-medium cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -394,6 +410,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                   </button>
                 )}
               </div>
+              {photoMeta && !photoBusy && (
+                <p className="text-xs font-medium text-[#116530]">{photoMeta}</p>
+              )}
               {photoError && <p className="text-sm text-rose-700">{photoError}</p>}
             </div>
           </div>
@@ -540,7 +559,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 aria-label={t(lang, 'প্রোফাইল ছবি আপলোড করুন', 'Upload profile photo')}
                 className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#D97706] hover:bg-[#B45309] text-white border-2 border-white flex items-center justify-center cursor-pointer shadow-md disabled:opacity-60"
               >
-                <Camera className="w-4 h-4" />
+                {photoBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Camera className="w-4 h-4" />
+                )}
               </button>
               <input
                 ref={viewFileInputRef}

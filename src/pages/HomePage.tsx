@@ -17,6 +17,8 @@ import {
   AlertCircle,
   X,
   RotateCcw,
+  Upload,
+  Loader2,
 } from 'lucide-react';
 import {
   BuiltInOptionalFieldKey,
@@ -29,6 +31,7 @@ import {
   SiteConfig,
 } from '../types';
 import { isValidSafeUrl, t } from '../utils/translations';
+import { compressGeneralImage, formatBytesKB } from '../utils/mediaOptimizer';
 import { Coc86Crest } from '../components/Coc86Crest';
 import { AuthPortalCard, EmailRegisterPayload } from '../components/AuthPortalCard';
 
@@ -54,7 +57,11 @@ interface ResolvedImage {
 
 function resolveStoryImage(url: string): ResolvedImage | null {
   const trimmed = url.trim();
-  if (!trimmed || !isValidSafeUrl(trimmed)) return null;
+  if (!trimmed) return null;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed)) {
+    return { primaryUrl: trimmed };
+  }
+  if (!isValidSafeUrl(trimmed)) return null;
   const fileId = extractDriveFileId(trimmed);
   if (fileId) {
     return {
@@ -169,8 +176,11 @@ export const HomePage: React.FC<HomePageProps> = ({
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
 
   const [showBannerModal, setShowBannerModal] = useState(false);
-  const [bannerModalTab, setBannerModalTab] = useState<'gallery' | 'url'>('gallery');
+  const [bannerModalTab, setBannerModalTab] = useState<'gallery' | 'upload' | 'url'>('gallery');
   const [customBannerInput, setCustomBannerInput] = useState('');
+  const [uploadedBannerDataUrl, setUploadedBannerDataUrl] = useState('');
+  const [uploadedBannerMeta, setUploadedBannerMeta] = useState('');
+  const [optimizingBanner, setOptimizingBanner] = useState(false);
   const [savingBanner, setSavingBanner] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerCandidateIdx, setBannerCandidateIdx] = useState(0);
@@ -231,10 +241,44 @@ export const HomePage: React.FC<HomePageProps> = ({
   );
 
   const openStoryBannerModal = () => {
-    setCustomBannerInput(siteConfig.storyBannerUrl || '');
+    setCustomBannerInput(
+      siteConfig.storyBannerUrl && !siteConfig.storyBannerUrl.startsWith('data:image/')
+        ? siteConfig.storyBannerUrl
+        : ''
+    );
+    setUploadedBannerDataUrl('');
+    setUploadedBannerMeta('');
     setBannerError(null);
-    setBannerModalTab(galleryPhotoOptions.length > 0 ? 'gallery' : 'url');
+    setBannerModalTab(galleryPhotoOptions.length > 0 ? 'gallery' : 'upload');
     setShowBannerModal(true);
+  };
+
+  const handleBannerFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBannerError(null);
+    setUploadedBannerMeta('');
+    setOptimizingBanner(true);
+    try {
+      const processed = await compressGeneralImage(file, { maxDimension: 1280 });
+      setUploadedBannerDataUrl(processed.dataUrl);
+      const sizeStr = formatBytesKB(processed.sizeBytes, lang);
+      const preserved = processed.skippedCompression
+        ? t(lang, ' · মূল মান সংরক্ষিত', ' · Original quality preserved')
+        : '';
+      setUploadedBannerMeta(`${processed.width}×${processed.height}px · ${sizeStr}${preserved}`);
+    } catch {
+      setBannerError(
+        t(
+          lang,
+          'ছবিটি অপ্টিমাইজ করা যায়নি। অনুগ্রহ করে অন্য একটি JPG/PNG/WebP ছবি নির্বাচন করুন।',
+          'Could not optimize this image. Please choose another JPG, PNG, or WebP photo.'
+        )
+      );
+    } finally {
+      setOptimizingBanner(false);
+    }
   };
 
   const handleSaveStoryBanner = async (rawUrl: string) => {
@@ -772,14 +816,14 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
 
             {/* Option Tabs */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
               <button
                 type="button"
                 onClick={() => {
                   setBannerModalTab('gallery');
                   setBannerError(null);
                 }}
-                className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                   bannerModalTab === 'gallery'
                     ? 'bg-white text-[#116530] shadow-sm'
                     : 'text-slate-600 hover:text-[#0F294A]'
@@ -787,7 +831,24 @@ export const HomePage: React.FC<HomePageProps> = ({
               >
                 <ImageIcon className="w-4 h-4 shrink-0" />
                 <span className="truncate">
-                  {t(lang, 'গ্যালারি থেকে ছবি বাছুন', 'Select from Gallery')}
+                  {t(lang, 'গ্যালারি', 'Gallery')}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBannerModalTab('upload');
+                  setBannerError(null);
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                  bannerModalTab === 'upload'
+                    ? 'bg-white text-[#116530] shadow-sm'
+                    : 'text-slate-600 hover:text-[#0F294A]'
+                }`}
+              >
+                <Upload className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {t(lang, 'আপলোড করুন', 'Upload Photo')}
                 </span>
               </button>
               <button
@@ -796,7 +857,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   setBannerModalTab('url');
                   setBannerError(null);
                 }}
-                className={`inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                   bannerModalTab === 'url'
                     ? 'bg-white text-[#116530] shadow-sm'
                     : 'text-slate-600 hover:text-[#0F294A]'
@@ -804,10 +865,77 @@ export const HomePage: React.FC<HomePageProps> = ({
               >
                 <Link2 className="w-4 h-4 shrink-0" />
                 <span className="truncate">
-                  {t(lang, 'Google Drive / ছবির লিংক', 'Drive / Image Link')}
+                  {t(lang, 'Drive / লিংক', 'Drive / Link')}
                 </span>
               </button>
             </div>
+
+            {/* Tab: Direct Device Upload with Auto-Compression (100-200 KB) */}
+            {bannerModalTab === 'upload' && (
+              <div className="space-y-4">
+                <label className="block rounded-xl border-2 border-dashed border-slate-300 hover:border-[#116530] bg-slate-50/70 p-6 text-center cursor-pointer transition-colors">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={optimizingBanner || savingBanner}
+                    onChange={handleBannerFileChange}
+                    className="hidden"
+                  />
+                  {optimizingBanner ? (
+                    <div className="flex flex-col items-center gap-2 text-[#116530]">
+                      <Loader2 className="w-7 h-7 animate-spin" />
+                      <span className="text-sm font-semibold">
+                        {t(lang, 'ছবি অপ্টিমাইজ হচ্ছে...', 'Optimizing photo...')}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center gap-2">
+                      <Upload className="w-7 h-7 text-[#116530]" />
+                      <span className="text-sm font-semibold text-[#0F294A]">
+                        {t(lang, 'ডিভাইস থেকে ব্যানার ছবি নির্বাচন করুন', 'Select a banner photo from your device')}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {t(
+                          lang,
+                          'স্বয়ংক্রিয়ভাবে ১২৮০px এবং ১০০–২০০ KB-এ অপ্টিমাইজ করা হবে।',
+                          'Automatically resized to 1280px max and compressed to 100–200 KB.'
+                        )}
+                      </span>
+                    </div>
+                  )}
+                </label>
+
+                {uploadedBannerDataUrl && (
+                  <div className="space-y-2">
+                    <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-44">
+                      <img
+                        src={uploadedBannerDataUrl}
+                        alt="Uploaded banner preview"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    {uploadedBannerMeta && (
+                      <p className="text-xs font-medium text-[#116530] flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{uploadedBannerMeta}</span>
+                      </p>
+                    )}
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={savingBanner || optimizingBanner}
+                        onClick={() => void handleSaveStoryBanner(uploadedBannerDataUrl)}
+                        className="px-5 py-2.5 rounded-xl bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                      >
+                        {savingBanner
+                          ? t(lang, 'সংরক্ষণ হচ্ছে...', 'Saving...')
+                          : t(lang, 'এই ছবি সংরক্ষণ করুন', 'Save Banner Photo')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Tab 1: Pick from Photo Gallery */}
             {bannerModalTab === 'gallery' && (

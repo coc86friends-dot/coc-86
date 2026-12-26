@@ -1,7 +1,22 @@
-import React, { useState } from 'react';
-import { Play, ExternalLink, Plus, Trash2, X, Film } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Play,
+  ExternalLink,
+  Plus,
+  Trash2,
+  X,
+  Film,
+  Upload,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
 import { Language, VideoItem } from '../types';
 import { extractGoogleDriveEmbedUrl, t } from '../utils/translations';
+import {
+  formatBytesMB,
+  optimizeVideoFile,
+} from '../utils/mediaOptimizer';
 import { PrivacyLockCard } from '../components/PrivacyLockCard';
 import { TranslateButton } from '../components/PWAInstallBanner';
 
@@ -38,6 +53,48 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
   const [duration, setDuration] = useState('06:00');
   const [driveUrl, setDriveUrl] = useState('');
   const [saving, setSaving] = useState(false);
+  const [videoOptBusy, setVideoOptBusy] = useState(false);
+  const [videoOptProgress, setVideoOptProgress] = useState(0);
+  const [videoOptError, setVideoOptError] = useState('');
+  const [videoOptInfo, setVideoOptInfo] = useState('');
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
+
+  useEffect(() => {
+    return () => {
+      if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
+    };
+  }, [videoPreviewUrl]);
+
+  const handleVideoFileCheck = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setVideoOptError('');
+    setVideoOptInfo('');
+    if (videoPreviewUrl) {
+      URL.revokeObjectURL(videoPreviewUrl);
+      setVideoPreviewUrl('');
+    }
+    setVideoOptBusy(true);
+    setVideoOptProgress(0);
+    try {
+      const result = await optimizeVideoFile(file, (pct) => setVideoOptProgress(pct));
+      if (!result.ok) {
+        setVideoOptError(lang === 'bn' ? result.messageBn : result.messageEn);
+        return;
+      }
+      const nextPreview = URL.createObjectURL(result.blob);
+      setVideoPreviewUrl(nextPreview);
+      const sizeStr = formatBytesMB(result.sizeBytes, lang);
+      const resStr = result.width && result.height ? `${result.width}×${result.height}` : '';
+      const optNote = result.compressed
+        ? t(lang, ' · স্বয়ংক্রিয়ভাবে অপ্টিমাইজ হয়েছে', ' · Optimized automatically')
+        : t(lang, ' · ১৫ MB সীমার মধ্যে রয়েছে', ' · Within 15 MB limit');
+      setVideoOptInfo([resStr, sizeStr].filter(Boolean).join(' · ') + optNote);
+    } finally {
+      setVideoOptBusy(false);
+    }
+  };
 
   if (!canViewPrivate) {
     return (
@@ -275,6 +332,60 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1">Google Drive / YouTube Link *</label>
                 <input required type="url" placeholder="https://drive.google.com/file/d/.../view" value={driveUrl} onChange={(e) => setDriveUrl(e.target.value)} className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300" />
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#0F294A]">
+                      {t(lang, 'ভিডিও ফাইল সাইজ যাচাই ও অপ্টিমাইজ (সর্বোচ্চ ১৫ MB)', 'Check & Optimize Video File (Max 15 MB)')}
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {t(
+                        lang,
+                        '৭২০p/৪৮০p (১–১.৫ Mbps) লক্ষ্যমাত্রায় কমপ্রেস করা হবে। বড় ভিডিওর জন্য Google Drive বা YouTube লিংক ব্যবহার করুন।',
+                        'Targets 720p/480p (1–1.5 Mbps). Use a Google Drive or YouTube link for videos over 15 MB.'
+                      )}
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-slate-300 text-[#116530] text-xs font-semibold cursor-pointer shrink-0">
+                    {videoOptBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {videoOptBusy
+                        ? t(lang, `অপ্টিমাইজ হচ্ছে... ${videoOptProgress}%`, `Optimizing... ${videoOptProgress}%`)
+                        : t(lang, 'ভিডিও বাছুন', 'Select Video')}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/*"
+                      disabled={videoOptBusy}
+                      onChange={handleVideoFileCheck}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                {videoOptInfo && (
+                  <p className="text-xs font-medium text-[#116530] flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{videoOptInfo}</span>
+                  </p>
+                )}
+                {videoOptError && (
+                  <div className="flex items-start gap-2 rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700 leading-relaxed">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{videoOptError}</span>
+                  </div>
+                )}
+                {videoPreviewUrl && (
+                  <video
+                    src={videoPreviewUrl}
+                    controls
+                    className="w-full max-h-48 rounded-lg bg-black border border-slate-200"
+                  />
+                )}
               </div>
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1">বিবরণ (বাংলা)</label>

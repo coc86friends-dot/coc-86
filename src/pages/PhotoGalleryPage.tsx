@@ -14,10 +14,13 @@ import {
   Trash2,
   X,
   AlertCircle,
+  Upload,
+  Loader2,
 } from 'lucide-react';
 import { Language, PhotoAlbum } from '../types';
 import { HERITAGE_IMAGES } from '../data/seedData';
 import { isValidSafeUrl, requestSmartTranslation, t } from '../utils/translations';
+import { compressGeneralImage, formatBytesKB } from '../utils/mediaOptimizer';
 import { PrivacyLockCard } from '../components/PrivacyLockCard';
 import { TranslateButton } from '../components/PWAInstallBanner';
 
@@ -220,6 +223,8 @@ export const PhotoGalleryPage: React.FC<PhotoGalleryPageProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [translatingTitle, setTranslatingTitle] = useState(false);
+  const [optimizingCover, setOptimizingCover] = useState(false);
+  const [coverMeta, setCoverMeta] = useState('');
 
   const detectedFolderId = useMemo(() => extractDriveFolderId(driveUrl), [driveUrl]);
   const detectedPhotos = useMemo(() => parseMultiLinePhotoLinks(photoLinksText), [photoLinksText]);
@@ -296,6 +301,7 @@ export const PhotoGalleryPage: React.FC<PhotoGalleryPageProps> = ({
     setDescBn('');
     setDescEn('');
     setFormError(null);
+    setCoverMeta('');
   };
 
   const openAddModal = () => {
@@ -315,7 +321,36 @@ export const PhotoGalleryPage: React.FC<PhotoGalleryPageProps> = ({
     setDescBn(album.descriptionBn || '');
     setDescEn(album.descriptionEn || '');
     setFormError(null);
+    setCoverMeta('');
     setShowFormModal(true);
+  };
+
+  const handleCoverFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormError(null);
+    setCoverMeta('');
+    setOptimizingCover(true);
+    try {
+      const processed = await compressGeneralImage(file, { maxDimension: 1280 });
+      setCoverImage(processed.dataUrl);
+      const sizeStr = formatBytesKB(processed.sizeBytes, lang);
+      const preserved = processed.skippedCompression
+        ? t(lang, ' · মূল মান সংরক্ষিত', ' · Original quality')
+        : '';
+      setCoverMeta(`${processed.width}×${processed.height}px · ${sizeStr}${preserved}`);
+    } catch {
+      setFormError(
+        t(
+          lang,
+          'কভার ছবিটি অপ্টিমাইজ করা যায়নি। অন্য একটি JPG/PNG/WebP ছবি নির্বাচন করুন।',
+          'Could not optimize the cover photo. Please choose another JPG, PNG, or WebP image.'
+        )
+      );
+    } finally {
+      setOptimizingCover(false);
+    }
   };
 
   const openAlbumViewer = (album: PhotoAlbum) => {
@@ -395,9 +430,11 @@ export const PhotoGalleryPage: React.FC<PhotoGalleryPageProps> = ({
       }
 
       const derivedYear = eventDate ? eventDate.slice(0, 4) : String(new Date().getFullYear());
+      const trimmedCover = coverImage.trim();
+      const isValidCoverDataUrl = /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmedCover);
       const autoCover =
-        coverImage.trim() && isValidSafeUrl(coverImage.trim())
-          ? coverImage.trim()
+        trimmedCover && (isValidCoverDataUrl || isValidSafeUrl(trimmedCover))
+          ? trimmedCover
           : detectedPhotos[0]?.primaryUrl || editingAlbum?.coverImage || HERITAGE_IMAGES.galleryVeranda;
 
       const payload: Omit<PhotoAlbum, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'> = {
@@ -1042,16 +1079,50 @@ export const PhotoGalleryPage: React.FC<PhotoGalleryPageProps> = ({
               {/* Optional Cover Image & Short Description */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    {t(lang, 'কভার ছবির লিংক (ঐচ্ছিক)', 'Cover Image URL (Optional)')}
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-sm font-medium text-slate-700">
+                      {t(lang, 'কভার ছবি (ঐচ্ছিক)', 'Cover Image (Optional)')}
+                    </label>
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[#116530] text-xs font-semibold cursor-pointer">
+                      {optimizingCover ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {optimizingCover
+                          ? t(lang, 'ছবি অপ্টিমাইজ হচ্ছে...', 'Optimizing photo...')
+                          : t(lang, 'ডিভাইস থেকে আপলোড', 'Upload')}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={optimizingCover}
+                        onChange={handleCoverFileChange}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
                   <input
-                    type="url"
-                    value={coverImage}
-                    onChange={(e) => setCoverImage(e.target.value)}
-                    placeholder="https://..."
+                    type="text"
+                    value={coverImage.startsWith('data:image/') ? '' : coverImage}
+                    onChange={(e) => {
+                      setCoverImage(e.target.value);
+                      setCoverMeta('');
+                    }}
+                    placeholder={
+                      coverImage.startsWith('data:image/')
+                        ? t(lang, 'অপ্টিমাইজ করা ছবি যুক্ত হয়েছে', 'Optimized image attached')
+                        : 'https://...'
+                    }
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]/40 focus:border-[#116530]"
                   />
+                  {coverMeta && !optimizingCover && (
+                    <p className="mt-1 text-xs font-medium text-[#116530] flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{coverMeta}</span>
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">
