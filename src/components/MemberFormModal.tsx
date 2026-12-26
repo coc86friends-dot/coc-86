@@ -20,6 +20,7 @@ import {
   OptionalFieldsState,
   resolveOptionalFieldsBeforeSave,
 } from './OptionalFieldsSection';
+import { PersonalFamilyPhotoFields } from './PersonalFamilyPhotoFields';
 
 export type AdminMemberFormData = Omit<
   MemberProfile,
@@ -69,6 +70,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   );
   const [profession, setProfession] = useState<string>(member?.profession || defaultProf);
   const [photoUrl, setPhotoUrl] = useState(member?.photoUrl || '');
+  const [singlePhotoUrl, setSinglePhotoUrl] = useState(member?.singlePhotoUrl || '');
+  const [familyPhotoUrl, setFamilyPhotoUrl] = useState(member?.familyPhotoUrl || '');
+  const [extraPhotosBusy, setExtraPhotosBusy] = useState(false);
   const [optionalState, setOptionalState] = useState<OptionalFieldsState>(() => ({
     designation: member?.designation || '',
     designationEn: member?.designationEn || '',
@@ -200,6 +204,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
         daughterName: resolvedOptional.daughterName,
         daughterNameEn: resolvedOptional.daughterNameEn,
         photoUrl: photoUrl.trim(),
+        singlePhotoUrl: singlePhotoUrl.trim(),
+        familyPhotoUrl: familyPhotoUrl.trim(),
         customFields: resolvedOptional.customFields,
         customFieldsEn: resolvedOptional.customFieldsEn,
       });
@@ -347,6 +353,17 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
               {photoError && <p className="text-xs text-rose-700">{photoError}</p>}
             </div>
           </div>
+
+          {/* My Single Photo & My Family Upload Section */}
+          <PersonalFamilyPhotoFields
+            lang={lang}
+            memberId={member?.id}
+            singlePhotoUrl={singlePhotoUrl}
+            familyPhotoUrl={familyPhotoUrl}
+            onChangeSinglePhoto={setSinglePhotoUrl}
+            onChangeFamilyPhoto={setFamilyPhotoUrl}
+            onBusyChange={setExtraPhotosBusy}
+          />
 
           {/* Core Required Information */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -521,7 +538,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || photoBusy || extraPhotosBusy}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
             >
               <Save className="w-4 h-4" />

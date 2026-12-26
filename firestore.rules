@@ -126,7 +126,7 @@ service cloud.firestore {
           'bloodGroup', 'currentDistrict', 'currentCountry',
           'permanentDistrict', 'permanentCountry', 'profession',
           'designation', 'designationEn', 'spouseName', 'spouseNameEn',
-          'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl',
+          'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl', 'singlePhotoUrl', 'familyPhotoUrl',
           'customFields', 'customFieldsEn',
           'approvalStatus', 'status', 'approved', 'isApproved', 'role', 'memberCode', 'isSample', 'createdAt', 'updatedAt'
         ]) &&
@@ -151,6 +151,8 @@ service cloud.firestore {
         isOptStr(data, 'daughterName', 150) &&
         isOptStr(data, 'daughterNameEn', 150) &&
         isOptStr(data, 'photoUrl', 300000) &&
+        isOptStr(data, 'singlePhotoUrl', 300000) &&
+        isOptStr(data, 'familyPhotoUrl', 300000) &&
         isOptStr(data, 'memberCode', 24) &&
         (!('customFields' in data) || (data.customFields is map && data.customFields.size() <= 50)) &&
         (!('customFieldsEn' in data) || (data.customFieldsEn is map && data.customFieldsEn.size() <= 50)) &&
@@ -422,7 +424,7 @@ service cloud.firestore {
             'bloodGroup', 'currentDistrict', 'currentCountry',
             'permanentDistrict', 'permanentCountry', 'profession',
             'designation', 'designationEn', 'spouseName', 'spouseNameEn',
-            'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl',
+            'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl', 'singlePhotoUrl', 'familyPhotoUrl',
             'customFields', 'customFieldsEn', 'approvalStatus', 'status', 'approved', 'isApproved', 'memberCode', 'updatedAt'
           ])
         ) ||
@@ -435,7 +437,7 @@ service cloud.firestore {
             'bloodGroup', 'currentDistrict', 'currentCountry',
             'permanentDistrict', 'permanentCountry', 'profession',
             'designation', 'designationEn', 'spouseName', 'spouseNameEn',
-            'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl',
+            'sonName', 'sonNameEn', 'daughterName', 'daughterNameEn', 'photoUrl', 'singlePhotoUrl', 'familyPhotoUrl',
             'customFields', 'customFieldsEn', 'updatedAt'
           ])
         )

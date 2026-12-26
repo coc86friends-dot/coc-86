@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   Phone,
@@ -11,6 +12,7 @@ import {
   Users,
   ShieldCheck,
   Plus,
+  ZoomIn,
 } from 'lucide-react';
 import {
   BuiltInOptionalFieldKey,
@@ -70,6 +72,16 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   const [bloodFilter, setBloodFilter] = useState<string>('ALL');
   const [professionFilter, setProfessionFilter] = useState<string>('ALL');
   const [selected, setSelected] = useState<MemberProfile | null>(null);
+  const [familyLightbox, setFamilyLightbox] = useState<{ src: string; title: string } | null>(null);
+
+  useEffect(() => {
+    if (!familyLightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFamilyLightbox(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [familyLightbox]);
   const hiddenSet = useMemo(() => new Set(hiddenBuiltInFields), [hiddenBuiltInFields]);
 
   const approvedMembers = useMemo(
@@ -468,6 +480,42 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 );
               })()}
 
+              {/* Member's Family Photo with tap-to-enlarge lightbox */}
+              {getSafeAvatarSrc(selected.familyPhotoUrl) && (
+                <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                  <h3 className="text-sm font-semibold text-[#116530] flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-[#D95D24]" />
+                    <span>{t(lang, 'পরিবারের ছবি', 'Family Photo')}</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFamilyLightbox({
+                        src: getSafeAvatarSrc(selected.familyPhotoUrl)!,
+                        title: `${
+                          lang === 'bn'
+                            ? selected.fullNameBn || selected.fullNameEn
+                            : selected.fullNameEn || selected.fullNameBn
+                        } — ${t(lang, 'পরিবারের ছবি', 'Family Photo')}`,
+                      })
+                    }
+                    className="group relative w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer block"
+                  >
+                    <img
+                      src={getSafeAvatarSrc(selected.familyPhotoUrl)!}
+                      alt={`${selected.fullNameEn} family`}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="w-full max-h-64 object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                    />
+                    <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/65 text-white text-xs font-medium backdrop-blur-xs">
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      {t(lang, 'বড় করে দেখুন', 'Tap to enlarge')}
+                    </span>
+                  </button>
+                </div>
+              )}
+
               <div className="pt-4 flex gap-3">
                 <a
                   href={formatWhatsAppLink(selected.whatsapp)}
@@ -490,6 +538,38 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
           </div>
         </div>
       )}
+
+      {familyLightbox &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] bg-black/95 flex flex-col items-center justify-center p-4"
+            onClick={() => setFamilyLightbox(null)}
+          >
+            <div
+              className="w-full max-w-4xl flex items-center justify-between gap-4 text-white pb-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="text-base font-semibold truncate">{familyLightbox.title}</span>
+              <button
+                type="button"
+                onClick={() => setFamilyLightbox(null)}
+                aria-label={t(lang, 'বন্ধ করুন', 'Close')}
+                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={familyLightbox.src}
+              alt={familyLightbox.title}
+              referrerPolicy="no-referrer"
+              className="max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

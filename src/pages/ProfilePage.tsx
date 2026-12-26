@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Pencil,
   Save,
@@ -16,6 +17,7 @@ import {
   Upload,
   Trash2,
   Loader2,
+  ZoomIn,
 } from 'lucide-react';
 import {
   BloodGroup,
@@ -42,6 +44,7 @@ import {
   OptionalFieldsState,
   resolveOptionalFieldsBeforeSave,
 } from '../components/OptionalFieldsSection';
+import { PersonalFamilyPhotoFields } from '../components/PersonalFamilyPhotoFields';
 
 interface ProfilePageProps {
   lang: Language;
@@ -84,6 +87,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [permanentCountry, setPermanentCountry] = useState(profile?.permanentCountry || 'Bangladesh');
   const [profession, setProfession] = useState<string>(profile?.profession || professions[0]?.value || 'Service Holder');
   const [photoUrl, setPhotoUrl] = useState(profile?.photoUrl || '');
+  const [singlePhotoUrl, setSinglePhotoUrl] = useState(profile?.singlePhotoUrl || '');
+  const [familyPhotoUrl, setFamilyPhotoUrl] = useState(profile?.familyPhotoUrl || '');
+  const [extraPhotosBusy, setExtraPhotosBusy] = useState(false);
+  const [viewLightbox, setViewLightbox] = useState<{ src: string; title: string } | null>(null);
   const [optionalState, setOptionalState] = useState<OptionalFieldsState>(() => ({
     designation: profile?.designation || '',
     designationEn: profile?.designationEn || '',
@@ -102,6 +109,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
   const viewFileInputRef = useRef<HTMLInputElement | null>(null);
   const translateCacheRef = useRef<Record<string, { source: string; promise: Promise<string> }>>({});
+
+  useEffect(() => {
+    if (!viewLightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setViewLightbox(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [viewLightbox]);
 
   const handleChangeBuiltIn = (
     key: BuiltInOptionalFieldKey,
@@ -173,6 +189,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           daughterName: profile.daughterName || '',
           daughterNameEn: profile.daughterNameEn || '',
           photoUrl: compressed,
+          singlePhotoUrl: profile.singlePhotoUrl || '',
+          familyPhotoUrl: profile.familyPhotoUrl || '',
           customFields: profile.customFields || {},
           customFieldsEn: profile.customFieldsEn || {},
         });
@@ -205,6 +223,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setPermanentCountry(profile.permanentCountry);
     setProfession(profile.profession);
     setPhotoUrl(profile.photoUrl || '');
+    setSinglePhotoUrl(profile.singlePhotoUrl || '');
+    setFamilyPhotoUrl(profile.familyPhotoUrl || '');
     setOptionalState({
       designation: profile.designation || '',
       designationEn: profile.designationEn || '',
@@ -252,6 +272,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         daughterName: resolvedOptional.daughterName,
         daughterNameEn: resolvedOptional.daughterNameEn,
         photoUrl: photoUrl.trim(),
+        singlePhotoUrl: singlePhotoUrl.trim(),
+        familyPhotoUrl: familyPhotoUrl.trim(),
         customFields: resolvedOptional.customFields,
         customFieldsEn: resolvedOptional.customFieldsEn,
       });
@@ -417,6 +439,17 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </div>
           </div>
 
+          {/* My Single Photo & My Family Upload Section */}
+          <PersonalFamilyPhotoFields
+            lang={lang}
+            memberId={profile.id}
+            singlePhotoUrl={singlePhotoUrl}
+            familyPhotoUrl={familyPhotoUrl}
+            onChangeSinglePhoto={setSinglePhotoUrl}
+            onChangeFamilyPhoto={setFamilyPhotoUrl}
+            onBusyChange={setExtraPhotosBusy}
+          />
+
           {/* Section 1: Core Info */}
           <div className="space-y-4">
             <h3 className="text-base font-semibold text-[#7A1C24]">
@@ -526,7 +559,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || photoBusy || extraPhotosBusy}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
             >
               <Save className="w-4 h-4" />
@@ -732,6 +765,63 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               })()}
             </div>
 
+            {/* Uploaded My Single Photo & Family Photo Preview Cards */}
+            {(getSafeAvatarSrc(profile.singlePhotoUrl) || getSafeAvatarSrc(profile.familyPhotoUrl)) && (
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <h3 className="text-sm font-semibold text-[#116530]">
+                  {t(lang, 'আমার একক ছবি ও আমার পরিবার', 'My Single Photo & My Family')}
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {getSafeAvatarSrc(profile.singlePhotoUrl) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setViewLightbox({
+                          src: getSafeAvatarSrc(profile.singlePhotoUrl)!,
+                          title: t(lang, 'আমার একক ছবি', 'My Single Photo'),
+                        })
+                      }
+                      className="group relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[4/3] text-left cursor-pointer"
+                    >
+                      <img
+                        src={getSafeAvatarSrc(profile.singlePhotoUrl)!}
+                        alt={t(lang, 'আমার একক ছবি', 'My Single Photo')}
+                        loading="lazy"
+                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/75 via-slate-950/30 to-transparent px-3 py-2 flex items-center justify-between text-white text-xs font-semibold">
+                        <span>{t(lang, 'আমার একক ছবি', 'My Single Photo')}</span>
+                        <ZoomIn className="w-4 h-4" />
+                      </div>
+                    </button>
+                  )}
+                  {getSafeAvatarSrc(profile.familyPhotoUrl) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setViewLightbox({
+                          src: getSafeAvatarSrc(profile.familyPhotoUrl)!,
+                          title: t(lang, 'আমার পরিবার', 'My Family Photo'),
+                        })
+                      }
+                      className="group relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[4/3] text-left cursor-pointer"
+                    >
+                      <img
+                        src={getSafeAvatarSrc(profile.familyPhotoUrl)!}
+                        alt={t(lang, 'আমার পরিবার', 'My Family Photo')}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/75 via-slate-950/30 to-transparent px-3 py-2 flex items-center justify-between text-white text-xs font-semibold">
+                        <span>{t(lang, 'আমার পরিবার', 'My Family Photo')}</span>
+                        <ZoomIn className="w-4 h-4" />
+                      </div>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="pt-4 border-t border-slate-100 flex flex-wrap gap-3">
               <a
                 href={formatWhatsAppLink(profile.whatsapp)}
@@ -753,6 +843,37 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
         </div>
       )}
+
+      {viewLightbox &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] bg-black/90 flex flex-col items-center justify-center p-4"
+            onClick={() => setViewLightbox(null)}
+          >
+            <div
+              className="w-full max-w-4xl flex items-center justify-between text-white pb-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="text-base font-semibold truncate">{viewLightbox.title}</span>
+              <button
+                type="button"
+                onClick={() => setViewLightbox(null)}
+                aria-label={t(lang, 'বন্ধ করুন', 'Close')}
+                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={viewLightbox.src}
+              alt={viewLightbox.title}
+              className="max-h-[80vh] max-w-full rounded-xl object-contain shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

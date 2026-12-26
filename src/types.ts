@@ -49,6 +49,7 @@ export type PageId =
   | 'directory'
   | 'memorial'
   | 'photos'
+  | 'singlePhotos'
   | 'videos'
   | 'creative'
   | 'opinion'
@@ -108,6 +109,8 @@ export interface MemberProfile {
   daughterName?: string;
   daughterNameEn?: string;
   photoUrl?: string;
+  singlePhotoUrl?: string;
+  familyPhotoUrl?: string;
   customFields?: Record<string, string>;
   customFieldsEn?: Record<string, string>;
   approvalStatus: ApprovalStatus;

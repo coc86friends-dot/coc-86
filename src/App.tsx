@@ -95,6 +95,7 @@ import { LogoPage } from './pages/LogoPage';
 import { DirectoryPage } from './pages/DirectoryPage';
 import { MemorialPage } from './pages/MemorialPage';
 import { PhotoGalleryPage } from './pages/PhotoGalleryPage';
+import { FriendsPhotosPage } from './pages/FriendsPhotosPage';
 import { VideoGalleryPage } from './pages/VideoGalleryPage';
 import { CreativeWorksPage } from './pages/CreativeWorksPage';
 import { OpinionPage } from './pages/OpinionPage';
@@ -1588,6 +1589,8 @@ function MainApp() {
         daughterName: patch.daughterName || '',
         daughterNameEn: patch.daughterNameEn || '',
         photoUrl: patch.photoUrl || '',
+        singlePhotoUrl: patch.singlePhotoUrl || '',
+        familyPhotoUrl: patch.familyPhotoUrl || '',
         customFields: patch.customFields || {},
         customFieldsEn: patch.customFieldsEn || {},
         updatedAt: serverTimestamp(),
@@ -1677,6 +1680,8 @@ function MainApp() {
         daughterName: data.daughterName || '',
         daughterNameEn: data.daughterNameEn || '',
         photoUrl: data.photoUrl || '',
+        singlePhotoUrl: data.singlePhotoUrl || '',
+        familyPhotoUrl: data.familyPhotoUrl || '',
         customFields: data.customFields || {},
         customFieldsEn: data.customFieldsEn || {},
         approvalStatus: 'approved',
@@ -1727,6 +1732,8 @@ function MainApp() {
         daughterName: data.daughterName || '',
         daughterNameEn: data.daughterNameEn || '',
         photoUrl: data.photoUrl || '',
+        singlePhotoUrl: data.singlePhotoUrl || '',
+        familyPhotoUrl: data.familyPhotoUrl || '',
         customFields: data.customFields || {},
         customFieldsEn: data.customFieldsEn || {},
         updatedAt: serverTimestamp(),
@@ -2891,6 +2898,18 @@ function MainApp() {
               onAddAlbum={handleAddAlbum}
               onUpdateAlbum={handleUpdateAlbum}
               onDeleteAlbum={handleDeleteAlbum}
+            />
+          )}
+
+          {activePage === 'singlePhotos' && !isPendingApproval && (
+            <FriendsPhotosPage
+              lang={lang}
+              members={approvedMembersList}
+              canViewPrivate={effectiveCanViewPrivate}
+              isSignedIn={!!user}
+              onGoToLogin={handleGoToLogin}
+              onOpenRegister={() => handleNavigate('register')}
+              onGoToMyProfile={!isSystemSuperAdmin ? () => handleNavigate('profile') : undefined}
             />
           )}
 
