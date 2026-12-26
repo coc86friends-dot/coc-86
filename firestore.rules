@@ -48,6 +48,16 @@ service cloud.firestore {
       );
     }
 
+    function hasAdminPermission(perm, defaultVal) {
+      return isSuperAdmin() || (
+        isAdmin() && (
+          !('permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)
+            ? defaultVal
+            : get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions.get(perm, defaultVal) == true
+        )
+      );
+    }
+
     function isApprovedMember() {
       return isAdmin() || (
         isSignedIn() &&
@@ -94,10 +104,11 @@ service cloud.firestore {
 
     function isValidAdminRole(data) {
       return data.keys().hasAll(['role', 'email', 'grantedBy', 'grantedAt']) &&
-        data.keys().hasOnly(['role', 'email', 'fullNameEn', 'grantedBy', 'grantedAt']) &&
+        data.keys().hasOnly(['role', 'email', 'fullNameEn', 'permissions', 'grantedBy', 'grantedAt']) &&
         data.role in ['super_admin', 'assistant_admin'] &&
         isStr(data.email, 3, 200) &&
         isOptStr(data, 'fullNameEn', 150) &&
+        (!('permissions' in data) || (data.permissions is map && data.permissions.size() <= 20)) &&
         data.grantedBy == request.auth.uid &&
         data.grantedAt == request.time;
     }
@@ -328,14 +339,14 @@ service cloud.firestore {
     // Public institutional config (History, Logo Explanation, Social Links)
     match /siteConfig/{configId} {
       allow get: if isValidId(configId);
-      allow create, update: if isValidId(configId) && isValidSiteConfig(incoming()) && isAdmin() && incoming().updatedBy == request.auth.uid;
+      allow create, update: if isValidId(configId) && isValidSiteConfig(incoming()) && hasAdminPermission('history', false) && incoming().updatedBy == request.auth.uid;
       allow delete: if isValidId(configId) && isSuperAdmin();
     }
 
-    // Dynamic Form & Profession Settings (Public read for registration dropdowns, Admin write)
+    // Dynamic Form & Profession Settings (Public read for registration dropdowns, permitted Admin write)
     match /appSettings/{settingId} {
       allow get: if isValidId(settingId);
-      allow create, update: if isValidId(settingId) && isAdmin() &&
+      allow create, update: if isValidId(settingId) && hasAdminPermission('formConfig', false) &&
         settingId == 'formConfig' &&
         incoming().keys().hasAll(['professions', 'customFields', 'updatedAt', 'updatedBy']) &&
         incoming().keys().hasOnly([
@@ -365,14 +376,14 @@ service cloud.firestore {
     match /approvedMembers/{uid} {
       allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
       allow list: if isAdmin();
-      allow create, update: if isValidId(uid) && isValidApprovedGate(incoming()) && isAdmin();
-      allow delete: if isValidId(uid) && isAdmin();
+      allow create, update: if isValidId(uid) && isValidApprovedGate(incoming()) && hasAdminPermission('members', true);
+      allow delete: if isValidId(uid) && hasAdminPermission('members', true);
     }
 
     // Unified User Auth/Registration Status Docs (tracks pending Google & Email accounts)
     match /users/{uid} {
       allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
-      allow list: if isAdmin();
+      allow list: if hasAdminPermission('members', true);
       allow create: if isValidId(uid) && isSignedIn() && (
         (
           request.auth.uid == uid &&
@@ -388,7 +399,7 @@ service cloud.firestore {
           incoming().updatedAt == request.time
         ) ||
         (
-          isAdmin() &&
+          hasAdminPermission('members', true) &&
           incoming().keys().hasOnly([
             'ownerUid', 'memberId', 'email', 'displayName', 'fullNameEn', 'fullNameBn',
             'nickname', 'whatsapp', 'photoUrl', 'status', 'approvalStatus',
@@ -399,7 +410,7 @@ service cloud.firestore {
       );
       allow update: if isValidId(uid) && isSignedIn() && (
         (
-          isAdmin() &&
+          hasAdminPermission('members', true) &&
           incoming().keys().hasOnly([
             'ownerUid', 'memberId', 'email', 'displayName', 'fullNameEn', 'fullNameBn',
             'nickname', 'whatsapp', 'photoUrl', 'status', 'approvalStatus',
@@ -415,10 +426,10 @@ service cloud.firestore {
           incoming().updatedAt == request.time
         )
       );
-      allow delete: if isValidId(uid) && isAdmin();
+      allow delete: if isValidId(uid) && hasAdminPermission('members', true);
     }
 
-    // Protected Alumni Directory & Registrations (PII isolated)
+    // Protected Alumni Directory & Registrations (PII isolated; Super Admin protected from Assistant Admin mutations)
     match /members/{memberId} {
       allow get: if isValidId(memberId) && (isAdmin() || isApprovedMember() || (isSignedIn() && existing().ownerUid == request.auth.uid));
       allow list: if isApprovedMember() || isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
@@ -431,7 +442,7 @@ service cloud.firestore {
           incoming().createdAt == request.time
         ) ||
         (
-          isAdmin() &&
+          hasAdminPermission('members', true) &&
           incoming().createdAt == request.time &&
           (incoming().role == 'member' || isSuperAdmin())
         )
@@ -444,7 +455,8 @@ service cloud.firestore {
           isSuperAdmin()
         ) ||
         (
-          isAdmin() &&
+          hasAdminPermission('members', true) &&
+          existing().role != 'super_admin' &&
           incoming().role == existing().role &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'fullNameEn', 'fullNameBn', 'nickname', 'whatsapp', 'email',
@@ -470,7 +482,10 @@ service cloud.firestore {
         )
       );
 
-      allow delete: if isValidId(memberId) && isAdmin();
+      allow delete: if isValidId(memberId) && (
+        isSuperAdmin() ||
+        (hasAdminPermission('members', true) && existing().role == 'member')
+      );
     }
 
     // Admin Notifications (Pending registration alerts & internal admin role/power changes — strictly Admin & Assistant Admin readable)
@@ -508,13 +523,13 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
     }
 
-    // Notices (Public read, Admin write)
+    // Notices (Public read, permitted Admin write)
     match /notices/{noticeId} {
       allow get: if isValidId(noticeId);
       allow list: if true;
-      allow create: if isValidId(noticeId) && isValidNotice(incoming()) && isAdmin() && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(noticeId) && isValidNotice(incoming()) && isAdmin() && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(noticeId) && isAdmin();
+      allow create: if isValidId(noticeId) && isValidNotice(incoming()) && hasAdminPermission('notices', true) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(noticeId) && isValidNotice(incoming()) && hasAdminPermission('notices', true) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(noticeId) && hasAdminPermission('notices', true);
     }
 
     // Departed Friends Memorials (Public read, Admin write)
@@ -531,26 +546,26 @@ service cloud.firestore {
       allow get: if isValidId(albumId) && (isApprovedMember() || isAdmin());
       allow list: if isApprovedMember() || isAdmin();
       allow create: if isValidId(albumId) && isValidPhotoAlbum(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(albumId) && isValidPhotoAlbum(incoming()) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(albumId) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid));
+      allow update: if isValidId(albumId) && isValidPhotoAlbum(incoming()) && (hasAdminPermission('gallery', true) || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(albumId) && (hasAdminPermission('gallery', true) || (isApprovedMember() && existing().authorUid == request.auth.uid));
     }
 
     // Private Google Drive Video Gallery (Locked to approved members & admins)
     match /videoItems/{videoId} {
       allow get: if isValidId(videoId) && (isApprovedMember() || isAdmin());
       allow list: if isApprovedMember() || isAdmin();
-      allow create: if isValidId(videoId) && isValidVideoItem(incoming()) && isAdmin() && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(videoId) && isValidVideoItem(incoming()) && isAdmin() && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(videoId) && isAdmin();
+      allow create: if isValidId(videoId) && isValidVideoItem(incoming()) && hasAdminPermission('gallery', true) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(videoId) && isValidVideoItem(incoming()) && hasAdminPermission('gallery', true) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(videoId) && hasAdminPermission('gallery', true);
     }
 
-    // Creative Works Showcase (Public read, Approved member create/own-manage, Admin full manage)
+    // Creative Works Showcase (Public read, Approved member create/own-manage, permitted Admin full manage)
     match /creativeWorks/{workId} {
       allow get: if isValidId(workId);
       allow list: if true;
       allow create: if isValidId(workId) && isValidCreativeWork(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(workId) && isValidCreativeWork(incoming()) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(workId) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid));
+      allow update: if isValidId(workId) && isValidCreativeWork(incoming()) && (hasAdminPermission('creative', false) || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(workId) && (hasAdminPermission('creative', false) || (isApprovedMember() && existing().authorUid == request.auth.uid));
     }
 
     // Opinion / Discussion Topics (Locked to approved members & admins)
@@ -558,8 +573,8 @@ service cloud.firestore {
       allow get: if isValidId(topicId) && (isApprovedMember() || isAdmin());
       allow list: if isApprovedMember() || isAdmin();
       allow create: if isValidId(topicId) && isValidOpinionTopic(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(topicId) && isValidOpinionTopic(incoming()) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(topicId) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid));
+      allow update: if isValidId(topicId) && isValidOpinionTopic(incoming()) && (hasAdminPermission('opinions', true) || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(topicId) && (hasAdminPermission('opinions', true) || (isApprovedMember() && existing().authorUid == request.auth.uid));
     }
 
     // Opinion / Discussion Chat Messages (Locked to approved members & admins)
@@ -567,7 +582,7 @@ service cloud.firestore {
       allow get: if isValidId(messageId) && (isApprovedMember() || isAdmin());
       allow list: if isApprovedMember() || isAdmin();
       allow create: if isValidId(messageId) && isValidOpinionMessage(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
-      allow delete: if isValidId(messageId) && (isAdmin() || (isApprovedMember() && existing().authorUid == request.auth.uid));
+      allow delete: if isValidId(messageId) && (hasAdminPermission('opinions', true) || (isApprovedMember() && existing().authorUid == request.auth.uid));
     }
   }
 }

@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import {
   AdminNotification,
+  AdminPermissions,
+  AdminRosterEntry,
   BuiltInOptionalFieldKey,
   CustomFieldType,
   CustomProfileField,
@@ -36,6 +38,11 @@ import {
   ProfessionOption,
   SiteConfig,
 } from '../types';
+import {
+  ADMIN_PERMISSION_LIST,
+  DEFAULT_ASSISTANT_ADMIN_PERMISSIONS,
+  FULL_ADMIN_PERMISSIONS,
+} from '../utils/adminPermissions';
 import {
   APPROVAL_WHATSAPP_MESSAGE,
   BUILT_IN_OPTIONAL_FIELDS,
@@ -48,6 +55,7 @@ import {
 } from '../utils/translations';
 import { TranslateButton } from '../components/PWAInstallBanner';
 import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
+import { AssistantAdminPermissionsModal } from '../components/AssistantAdminPermissionsModal';
 import { isApprovedRegistration, isPendingRegistration } from '../utils/memberStatus';
 
 interface AdminPageProps {
@@ -60,9 +68,16 @@ interface AdminPageProps {
   siteConfig: SiteConfig;
   formConfig: FormConfig;
   isRealSuperAdmin: boolean;
+  permissions?: AdminPermissions;
+  adminRoster?: AdminRosterEntry[];
   onApproveMember: (id: string) => Promise<void>;
   onRejectMember: (id: string) => Promise<void>;
-  onToggleAssistantAdmin: (member: MemberProfile) => Promise<void>;
+  onSaveAssistantAdmin: (
+    member: MemberProfile,
+    permissions: AdminPermissions,
+    isNew: boolean
+  ) => Promise<void>;
+  onRevokeAssistantAdmin: (member: MemberProfile) => Promise<void>;
   onAddMemberByAdmin: (data: AdminMemberFormData) => Promise<void>;
   onUpdateMemberByAdmin: (id: string, data: AdminMemberFormData) => Promise<void>;
   onDeleteMember: (id: string) => Promise<void>;
@@ -84,7 +99,7 @@ interface AdminPageProps {
   focusAdminNotificationsToken?: number;
 }
 
-type AdminTab = 'members' | 'formConfig' | 'notifications' | 'notices' | 'settings';
+type AdminTab = 'members' | 'assistants' | 'formConfig' | 'notifications' | 'notices' | 'settings';
 
 export const AdminPage: React.FC<AdminPageProps> = ({
   lang,
@@ -96,9 +111,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   siteConfig,
   formConfig,
   isRealSuperAdmin,
+  permissions = FULL_ADMIN_PERMISSIONS,
+  adminRoster = [],
   onApproveMember,
   onRejectMember,
-  onToggleAssistantAdmin,
+  onSaveAssistantAdmin,
+  onRevokeAssistantAdmin,
   onAddMemberByAdmin,
   onUpdateMemberByAdmin,
   onDeleteMember,
@@ -114,7 +132,39 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   focusNoticesToken = 0,
   focusAdminNotificationsToken = 0,
 }) => {
-  const [tab, setTab] = useState<AdminTab>('members');
+  const canMembers = isRealSuperAdmin || permissions.members;
+  const canNotices = isRealSuperAdmin || permissions.notices;
+  const canFormConfig = isRealSuperAdmin || permissions.formConfig;
+  const canHistory = isRealSuperAdmin || permissions.history;
+
+  const [tab, setTab] = useState<AdminTab>(() =>
+    canMembers
+      ? 'members'
+      : canNotices
+      ? 'notices'
+      : canFormConfig
+      ? 'formConfig'
+      : canHistory
+      ? 'settings'
+      : 'notifications'
+  );
+  const [assistantModalState, setAssistantModalState] = useState<{
+    open: boolean;
+    mode: 'appoint' | 'edit';
+    member: MemberProfile | null;
+  }>({ open: false, mode: 'appoint', member: null });
+
+  useEffect(() => {
+    const allowed: AdminTab[] = ['notifications'];
+    if (canMembers) allowed.push('members');
+    if (isRealSuperAdmin) allowed.push('assistants');
+    if (canFormConfig) allowed.push('formConfig');
+    if (canNotices) allowed.push('notices');
+    if (canHistory) allowed.push('settings');
+    if (!allowed.includes(tab)) {
+      setTab(allowed[0] || 'notifications');
+    }
+  }, [tab, canMembers, isRealSuperAdmin, canFormConfig, canNotices, canHistory]);
 
   useEffect(() => {
     if (focusPendingToken <= 0) return;
@@ -723,32 +773,48 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         </div>
       )}
 
-      {/* Tabs */}
+      {/* Tabs (filtered by role & granular permissions) */}
       <div className="flex flex-wrap gap-2 p-1.5 bg-slate-100 rounded-xl w-fit">
-        <button
-          onClick={() => setTab('members')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
-            tab === 'members' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          {t(lang, 'সদস্য ও অনুমোদন', 'Members & Approvals')}
-          {pending.length > 0 && (
-            <span className="ml-1 px-2 py-0.5 rounded bg-[#D95D24] text-white text-xs tabular-nums">
-              {pending.length}
-            </span>
-          )}
-        </button>
+        {canMembers && (
+          <button
+            onClick={() => setTab('members')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+              tab === 'members' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            {t(lang, 'সদস্য ও অনুমোদন', 'Members & Approvals')}
+            {pending.length > 0 && (
+              <span className="ml-1 px-2 py-0.5 rounded bg-[#D95D24] text-white text-xs tabular-nums">
+                {pending.length}
+              </span>
+            )}
+          </button>
+        )}
 
-        <button
-          onClick={() => setTab('formConfig')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
-            tab === 'formConfig' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
-          }`}
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-          {t(lang, 'পেশা ও ঐচ্ছিক ফিল্ড', 'Professions & Fields')}
-        </button>
+        {isRealSuperAdmin && (
+          <button
+            onClick={() => setTab('assistants')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+              tab === 'assistants' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            {t(lang, 'সহকারী অ্যাডমিন', 'Assistant Admins')}
+          </button>
+        )}
+
+        {canFormConfig && (
+          <button
+            onClick={() => setTab('formConfig')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+              tab === 'formConfig' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            {t(lang, 'পেশা ও ঐচ্ছিক ফিল্ড', 'Professions & Fields')}
+          </button>
+        )}
 
         <button
           onClick={() => setTab('notifications')}
@@ -765,29 +831,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           )}
         </button>
 
-        <button
-          onClick={() => setTab('notices')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
-            tab === 'notices' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
-          }`}
-        >
-          <Bell className="w-4 h-4" />
-          {t(lang, 'নোটিশ ব্যবস্থাপনা', 'Notices')}
-        </button>
+        {canNotices && (
+          <button
+            onClick={() => setTab('notices')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+              tab === 'notices' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            <Bell className="w-4 h-4" />
+            {t(lang, 'নোটিশ ব্যবস্থাপনা', 'Notices')}
+          </button>
+        )}
 
-        <button
-          onClick={() => setTab('settings')}
-          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
-            tab === 'settings' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
-          }`}
-        >
-          <Settings className="w-4 h-4" />
-          {t(lang, 'লোগো ও গ্রুপ লিংক', 'Logo & Group Links')}
-        </button>
+        {canHistory && (
+          <button
+            onClick={() => setTab('settings')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer ${
+              tab === 'settings' ? 'bg-white text-[#116530] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            <Settings className="w-4 h-4" />
+            {t(lang, 'লোগো ও গ্রুপ লিংক', 'Logo & Group Links')}
+          </button>
+        )}
       </div>
 
       {/* MEMBERS TAB */}
-      {tab === 'members' && (
+      {tab === 'members' && canMembers && (
         <div className="space-y-8">
           {/* Pending Approvals */}
           <section id="pending-approvals-section" className="space-y-4 scroll-mt-20">
@@ -916,35 +986,45 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           >
                             <MessageCircle className="w-4 h-4" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingMember(m)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#FDBA8C] bg-[#FFF4ED] text-[#B84919] hover:bg-[#FFE9D9] text-xs font-semibold cursor-pointer"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                            {t(lang, 'এডিট', 'Edit')}
-                          </button>
+                          {(isRealSuperAdmin || m.role !== 'super_admin') && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingMember(m)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#FDBA8C] bg-[#FFF4ED] text-[#B84919] hover:bg-[#FFE9D9] text-xs font-semibold cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              {t(lang, 'এডিট', 'Edit')}
+                            </button>
+                          )}
                           {isRealSuperAdmin && m.role !== 'super_admin' && (
                             <button
                               type="button"
-                              onClick={() => onToggleAssistantAdmin(m)}
+                              onClick={() =>
+                                setAssistantModalState({
+                                  open: true,
+                                  mode: m.role === 'assistant_admin' ? 'edit' : 'appoint',
+                                  member: m,
+                                })
+                              }
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-medium cursor-pointer"
                             >
                               <ShieldCheck className="w-3.5 h-3.5 text-[#116530]" />
                               {m.role === 'assistant_admin'
-                                ? t(lang, 'অ্যাডমিন সরান', 'Revoke Admin')
+                                ? t(lang, 'অনুমতি এডিট', 'Permissions')
                                 : t(lang, 'সহকারী অ্যাডমিন বানান', 'Make Asst. Admin')}
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setDeletingMember(m)}
-                            aria-label="Delete member"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            {t(lang, 'ডিলিট', 'Delete')}
-                          </button>
+                          {(isRealSuperAdmin ? m.role !== 'super_admin' : m.role === 'member') && (
+                            <button
+                              type="button"
+                              onClick={() => setDeletingMember(m)}
+                              aria-label="Delete member"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              {t(lang, 'ডিলিট', 'Delete')}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -963,8 +1043,141 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         </div>
       )}
 
+      {/* ASSISTANT ADMINS TAB (Super Admin / Main Admin ONLY) */}
+      {tab === 'assistants' && isRealSuperAdmin && (() => {
+        const assistantMembers = approved.filter(
+          (m) => m.role === 'assistant_admin' && !m.isSample
+        );
+        const eligibleMembers = approved.filter(
+          (m) => m.role === 'member' && !m.isSample
+        );
+        const rosterByUid = new Map(adminRoster.map((r) => [r.uid, r]));
+
+        return (
+          <section className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-[#0F172A]">
+                  {t(lang, 'সহকারী অ্যাডমিন ব্যবস্থাপনা', 'Assistant Admin Management')} ({assistantMembers.length})
+                </h2>
+                <p className="text-sm text-slate-600 mt-0.5">
+                  {t(
+                    lang,
+                    'কেবল প্রধান/সুপার অ্যাডমিন সহকারী অ্যাডমিন নিয়োগ, অনুমতি পরিবর্তন বা পদ বাতিল করতে পারেন।',
+                    'Only the Main/Super Admin can appoint Assistant Admins, edit their permissions, or remove their role.'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setAssistantModalState({ open: true, mode: 'appoint', member: null })
+                }
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-semibold cursor-pointer shadow-sm"
+              >
+                <UserPlus className="w-4 h-4" />
+                {t(lang, 'নতুন সহকারী অ্যাডমিন নিয়োগ', 'Appoint Assistant Admin')}
+              </button>
+            </div>
+
+            {assistantMembers.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
+                <ShieldCheck className="w-10 h-10 text-slate-300 mx-auto" />
+                <p className="text-slate-600 font-medium">
+                  {t(
+                    lang,
+                    'এখনো কোনো সহকারী অ্যাডমিন নিয়োগ দেওয়া হয়নি।',
+                    'No Assistant Admins have been appointed yet.'
+                  )}
+                </p>
+                {eligibleMembers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAssistantModalState({ open: true, mode: 'appoint', member: null })
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F294A] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {t(lang, 'এখনই নিয়োগ দিন', 'Appoint Now')}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4">
+                {assistantMembers.map((m) => {
+                  const entry = rosterByUid.get(m.ownerUid);
+                  const perms = entry?.permissions || DEFAULT_ASSISTANT_ADMIN_PERMISSIONS;
+                  return (
+                    <div
+                      key={m.id}
+                      className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs"
+                    >
+                      <div className="space-y-2.5 min-w-0">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-display text-lg font-bold text-[#0F294A]">
+                              {m.fullNameBn || m.fullNameEn}
+                            </span>
+                            <span className="text-sm text-slate-500">
+                              ({m.fullNameEn})
+                            </span>
+                            {m.memberCode && (
+                              <span className="text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 tabular-nums">
+                                {m.memberCode}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 mt-0.5">{m.email}</p>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {ADMIN_PERMISSION_LIST.map((p) => {
+                            const on = perms[p.key];
+                            return (
+                              <span
+                                key={p.key}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border ${
+                                  on
+                                    ? 'bg-emerald-50 border-emerald-200 text-[#116530]'
+                                    : 'bg-slate-50 border-slate-200 text-slate-400 line-through'
+                                }`}
+                              >
+                                {on && <Check className="w-3 h-3" />}
+                                {t(lang, p.labelBn, p.labelEn)}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAssistantModalState({
+                              open: true,
+                              mode: 'edit',
+                              member: m,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F294A] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          {t(lang, 'অনুমতি পরিবর্তন', 'Edit Permissions')}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
       {/* FORM CONFIG TAB: Professions & Custom Optional Profile Fields */}
-      {tab === 'formConfig' && (
+      {tab === 'formConfig' && canFormConfig && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* 1. Manage Professions List */}
           <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
@@ -1987,6 +2200,38 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Assistant Admin Appointment / Granular Permissions Modal (Super Admin ONLY) */}
+      {isRealSuperAdmin && (
+        <AssistantAdminPermissionsModal
+          lang={lang}
+          isOpen={assistantModalState.open}
+          mode={assistantModalState.mode}
+          member={assistantModalState.member}
+          candidateMembers={approved.filter(
+            (m) => m.role === 'member' && !m.isSample
+          )}
+          initialPermissions={
+            assistantModalState.member
+              ? adminRoster.find((r) => r.uid === assistantModalState.member?.ownerUid)
+                  ?.permissions || DEFAULT_ASSISTANT_ADMIN_PERMISSIONS
+              : DEFAULT_ASSISTANT_ADMIN_PERMISSIONS
+          }
+          onClose={() =>
+            setAssistantModalState({ open: false, mode: 'appoint', member: null })
+          }
+          onSave={async (target, nextPerms) => {
+            await onSaveAssistantAdmin(
+              target,
+              nextPerms,
+              target.role !== 'assistant_admin'
+            );
+          }}
+          onRevoke={async (target) => {
+            await onRevokeAssistantAdmin(target);
+          }}
+        />
       )}
     </div>
   );

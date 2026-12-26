@@ -4,6 +4,35 @@ export type ViewRole = 'pending' | 'approved' | 'admin';
 
 export type MemberRole = 'member' | 'assistant_admin' | 'super_admin';
 
+export type AdminPermissionKey =
+  | 'members'
+  | 'gallery'
+  | 'notices'
+  | 'opinions'
+  | 'creative'
+  | 'history'
+  | 'formConfig';
+
+export interface AdminPermissions {
+  members: boolean;
+  gallery: boolean;
+  notices: boolean;
+  opinions: boolean;
+  creative: boolean;
+  history: boolean;
+  formConfig: boolean;
+}
+
+export interface AdminRosterEntry {
+  uid: string;
+  role: 'super_admin' | 'assistant_admin';
+  email: string;
+  fullNameEn?: string;
+  permissions: AdminPermissions;
+  grantedBy?: string;
+  grantedAt?: string;
+}
+
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'O+' | 'O-' | 'AB+' | 'AB-';

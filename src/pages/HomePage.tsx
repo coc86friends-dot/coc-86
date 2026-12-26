@@ -120,6 +120,7 @@ interface HomePageProps {
   isSignedIn: boolean;
   isApproved: boolean;
   isAdmin: boolean;
+  canEditSite?: boolean;
   isSystemSuperAdmin?: boolean;
   userDisplayName?: string;
   pendingMembersCount?: number;
@@ -157,6 +158,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   isSignedIn,
   isApproved,
   isAdmin,
+  canEditSite,
   isSystemSuperAdmin = false,
   userDisplayName,
   pendingMembersCount = 0,
@@ -171,6 +173,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onSignOut,
 }) => {
   const canViewDashboard = isSignedIn && (isApproved || isAdmin);
+  const effectiveCanEditSite = typeof canEditSite === 'boolean' ? canEditSite : isAdmin;
   const sortedNotices = [...notices]
     .filter((n) => n.active !== false)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
@@ -691,7 +694,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </div>
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-[#0F294A]/90 via-[#0F294A]/30 to-transparent" />
-                  {isSignedIn && isAdmin && onSaveConfig && (
+                  {isSignedIn && effectiveCanEditSite && onSaveConfig && (
                     <button
                       type="button"
                       onClick={openStoryBannerModal}
@@ -783,7 +786,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       )}
 
       {/* Admin Modal: Set / Change Origin Story Banner Image */}
-      {showBannerModal && isSignedIn && isAdmin && (
+      {showBannerModal && isSignedIn && effectiveCanEditSite && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4"
           onClick={() => setShowBannerModal(false)}

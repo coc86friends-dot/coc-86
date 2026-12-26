@@ -13,6 +13,9 @@ import {
   Pin,
   RefreshCw,
   ShieldCheck,
+  Image as ImageIcon,
+  Video,
+  PartyPopper,
 } from 'lucide-react';
 import {
   AdminNotification,
@@ -23,6 +26,8 @@ import {
   OpinionMessage,
   OpinionTopic,
   PageId,
+  PhotoAlbum,
+  VideoItem,
 } from '../types';
 import {
   APP_UPDATE_MESSAGE_BN,
@@ -34,12 +39,16 @@ import { t } from '../utils/translations';
 interface NotificationBellProps {
   lang: Language;
   isAdmin: boolean;
+  canManageMembers?: boolean;
   currentUid: string;
   notices: NoticeItem[];
+  photoAlbums?: PhotoAlbum[];
+  videoItems?: VideoItem[];
   creativeWorks: CreativeWork[];
   opinionTopics: OpinionTopic[];
   opinionMessages: OpinionMessage[];
   members: MemberProfile[];
+  approvedMembers?: MemberProfile[];
   pendingMembers: MemberProfile[];
   adminNotifications?: AdminNotification[];
   appUpdate?: AppUpdateInfo | null;
@@ -112,12 +121,16 @@ function getCategoryLabel(cat: NoticeItem['category'], lang: Language): string {
 export const NotificationBell: React.FC<NotificationBellProps> = ({
   lang,
   isAdmin,
+  canManageMembers = false,
   currentUid,
   notices,
+  photoAlbums = [],
+  videoItems = [],
   creativeWorks,
   opinionTopics,
   opinionMessages,
   members,
+  approvedMembers = [],
   pendingMembers,
   adminNotifications = [],
   appUpdate = null,
@@ -130,6 +143,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   onGoToPostNotice,
   onGoToOpinionTopic,
 }) => {
+  const showPendingAlerts = isAdmin && canManageMembers;
   const [isOpen, setIsOpen] = useState(false);
   const [selectedNotice, setSelectedNotice] = useState<NoticeItem | null>(null);
 
@@ -164,10 +178,13 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     return map;
   }, [members, lang]);
 
-  // Build unified feed items sorted newest-first (notices + creative works + opinion topics/messages)
+  // Build unified feed items sorted newest-first (ALL approved members including Admins & Assistant Admins)
   type FeedEntry =
     | { kind: 'notice'; id: string; timestamp: number; data: NoticeItem }
+    | { kind: 'album'; id: string; timestamp: number; data: PhotoAlbum }
+    | { kind: 'video'; id: string; timestamp: number; data: VideoItem }
     | { kind: 'work'; id: string; timestamp: number; data: CreativeWork }
+    | { kind: 'new_member'; id: string; timestamp: number; data: MemberProfile }
     | { kind: 'opinion_topic'; id: string; timestamp: number; data: OpinionTopic }
     | { kind: 'opinion_message'; id: string; timestamp: number; data: OpinionMessage; topic: OpinionTopic };
 
@@ -181,12 +198,39 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         data: n,
       });
     }
+    for (const a of photoAlbums) {
+      entries.push({
+        kind: 'album',
+        id: `album-${a.id}`,
+        timestamp: getTimestampMs(a.createdAt, a.id),
+        data: a,
+      });
+    }
+    for (const v of videoItems) {
+      entries.push({
+        kind: 'video',
+        id: `video-${v.id}`,
+        timestamp: getTimestampMs(v.createdAt, v.id),
+        data: v,
+      });
+    }
     for (const w of creativeWorks) {
       entries.push({
         kind: 'work',
         id: `work-${w.id}`,
         timestamp: getTimestampMs(w.createdAt, w.id),
         data: w,
+      });
+    }
+    for (const m of approvedMembers) {
+      if (m.isSample || (currentUid && m.ownerUid === currentUid)) continue;
+      const ts = getTimestampMs(m.updatedAt || m.createdAt, m.id);
+      if (!ts) continue;
+      entries.push({
+        kind: 'new_member',
+        id: `welcome-${m.id}`,
+        timestamp: ts,
+        data: m,
       });
     }
     for (const tp of opinionTopics) {
@@ -212,7 +256,17 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     }
     entries.sort((a, b) => b.timestamp - a.timestamp);
     return entries;
-  }, [activeNotices, creativeWorks, opinionTopics, opinionMessages, topicById, currentUid]);
+  }, [
+    activeNotices,
+    photoAlbums,
+    videoItems,
+    creativeWorks,
+    approvedMembers,
+    opinionTopics,
+    opinionMessages,
+    topicById,
+    currentUid,
+  ]);
 
   const feedItems = useMemo(() => allFeedItems.slice(0, 40), [allFeedItems]);
 
@@ -227,7 +281,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     [adminRoleNotifications]
   );
 
-  // Compute unread count (pending approvals, internal admin role changes for admins, & active app updates stay counted until resolved)
+  // Compute unread count (pending approvals only for Main Admin & permitted Assistant Admins)
   const unreadCount = useMemo(() => {
     let count = 0;
     for (const item of allFeedItems) {
@@ -236,11 +290,22 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     if (appUpdate) {
       count += 1;
     }
+    if (showPendingAlerts) {
+      count += pendingMembers.length;
+    }
     if (isAdmin) {
-      count += pendingMembers.length + unreadAdminRoleCount;
+      count += unreadAdminRoleCount;
     }
     return count;
-  }, [allFeedItems, lastReadAt, appUpdate, isAdmin, pendingMembers.length, unreadAdminRoleCount]);
+  }, [
+    allFeedItems,
+    lastReadAt,
+    appUpdate,
+    showPendingAlerts,
+    isAdmin,
+    pendingMembers.length,
+    unreadAdminRoleCount,
+  ]);
 
   // Close dropdown on outside click (desktop)
   useEffect(() => {
@@ -343,8 +408,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
               {/* Scrollable Notification List */}
               <div className="overflow-y-auto flex-1 divide-y divide-slate-100">
-                {/* 1. ADMIN ONLY: Pending Member Registrations (Highlighted at Top) */}
-                {isAdmin && pendingMembers.length > 0 && (
+                {/* 1. MAIN ADMIN & PERMITTED ASSISTANT ADMIN ONLY: Pending Member Registrations */}
+                {showPendingAlerts && pendingMembers.length > 0 && (
                   <div className="bg-amber-50/70 divide-y divide-amber-200/70 border-b border-amber-200">
                     {pendingMembers.map((m) => {
                       const applicantName =
@@ -366,14 +431,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-bold text-[#9A3412] flex items-center justify-between gap-2">
-                              <span>{t(lang, 'নতুন নিবন্ধন (অনুমোদন বাকি)', 'Pending Approval')}</span>
+                              <span>{t(lang, 'অনুমোদনের অপেক্ষায়', 'Pending Approval')}</span>
                               <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                             </div>
                             <p className="text-sm font-semibold text-[#7C2D12] mt-0.5 leading-snug">
                               {t(
                                 lang,
-                                `${applicantName} নিবন্ধনের জন্য আবেদন করেছেন (অনুমোদন বাকি)`,
-                                `${applicantName} submitted a registration request (pending approval)`
+                                `অনুমোদনের অপেক্ষায়: ${applicantName} সদস্য পদের জন্য আবেদন করেছেন`,
+                                `Pending Approval: ${applicantName} applied for membership`
                               )}
                             </p>
                           </div>
@@ -466,10 +531,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                   </div>
                 )}
 
-                {/* 2 & 3. Admin Notices & New Creative Works (Newest First) */}
+                {/* 2 & 3. Unified Feed for ALL Approved Members (Newest First) */}
                 {feedItems.length === 0 &&
                 !appUpdate &&
-                (!isAdmin || (pendingMembers.length === 0 && adminRoleNotifications.length === 0)) ? (
+                (!showPendingAlerts || pendingMembers.length === 0) &&
+                (!isAdmin || adminRoleNotifications.length === 0) ? (
                   <div className="px-6 py-10 text-center space-y-2">
                     <Bell className="w-8 h-8 text-slate-300 mx-auto" />
                     <p className="text-sm text-slate-500">
@@ -503,10 +569,134 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                               {n.pinned && <Pin className="w-3 h-3 text-[#D95D24]" />}
                             </div>
                             <div className="text-sm font-semibold text-[#0F172A] mt-0.5 line-clamp-1">
-                              {t(lang, n.titleBn, n.titleEn)}
+                              {t(
+                                lang,
+                                `নতুন নোটিশ: ${t(lang, n.titleBn, n.titleEn)}`,
+                                `New Notice: ${t(lang, n.titleBn, n.titleEn)}`
+                              )}
                             </div>
                             <p className="text-xs text-slate-600 mt-0.5 line-clamp-2 leading-snug">
                               {t(lang, n.bodyBn, n.bodyEn)}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    if (entry.kind === 'album') {
+                      const a = entry.data;
+                      const authorName =
+                        memberNicknameByUid.get(a.authorUid) ||
+                        t(lang, 'একজন বন্ধু', 'A batchmate');
+                      const albumTitle = t(lang, a.titleBn, a.titleEn);
+                      const timeStr = formatNotificationTime(entry.timestamp, lang);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onNavigate('photos');
+                          }}
+                          className="w-full text-left px-4 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-amber-50 border border-amber-200 text-[#B45309] flex items-center justify-center shrink-0 mt-0.5">
+                            <ImageIcon className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <span className="text-[#B45309] font-semibold">
+                                {t(lang, 'ছবি / অ্যালবাম', 'Photos & Albums')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{timeStr}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
+                              {t(
+                                lang,
+                                `${authorName} নতুন ছবি / অ্যালবাম যোগ করেছেন: ${albumTitle}`,
+                                `${authorName} added a new photo album: ${albumTitle}`
+                              )}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    if (entry.kind === 'video') {
+                      const v = entry.data;
+                      const authorName =
+                        memberNicknameByUid.get(v.authorUid) ||
+                        t(lang, 'একজন বন্ধু', 'A batchmate');
+                      const videoTitle = t(lang, v.titleBn, v.titleEn);
+                      const timeStr = formatNotificationTime(entry.timestamp, lang);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onNavigate('videos');
+                          }}
+                          className="w-full text-left px-4 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-rose-50 border border-rose-200 text-[#7A1C24] flex items-center justify-center shrink-0 mt-0.5">
+                            <Video className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <span className="text-[#7A1C24] font-semibold">
+                                {t(lang, 'নতুন ভিডিও', 'New Video')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{timeStr}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
+                              {t(
+                                lang,
+                                `${authorName} একটি নতুন ভিডিও যোগ করেছেন: ${videoTitle}`,
+                                `${authorName} added a new video: ${videoTitle}`
+                              )}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    if (entry.kind === 'new_member') {
+                      const m = entry.data;
+                      const memberName =
+                        lang === 'bn'
+                          ? m.fullNameBn || m.fullNameEn
+                          : m.fullNameEn || m.fullNameBn;
+                      const timeStr = formatNotificationTime(entry.timestamp, lang);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onNavigate('directory');
+                          }}
+                          className="w-full text-left px-4 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-[#116530] flex items-center justify-center shrink-0 mt-0.5">
+                            <PartyPopper className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <span className="text-[#116530] font-semibold">
+                                {t(lang, 'নতুন বন্ধু', 'New Member')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{timeStr}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
+                              {t(
+                                lang,
+                                `নতুন বন্ধু যুক্ত হয়েছেন: ${memberName} COC 86 পরিবারে যুক্ত হয়েছেন!`,
+                                `Welcome: ${memberName} joined the COC 86 family!`
+                              )}
                             </p>
                           </div>
                         </button>

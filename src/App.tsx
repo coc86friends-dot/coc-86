@@ -43,6 +43,8 @@ import {
 } from './firebase';
 import {
   AdminNotification,
+  AdminPermissions,
+  AdminRosterEntry,
   CreativeCategory,
   CreativeWork,
   DepartedFriend,
@@ -57,6 +59,12 @@ import {
   SiteConfig,
   VideoItem,
 } from './types';
+import {
+  FULL_ADMIN_PERMISSIONS,
+  NO_ADMIN_PERMISSIONS,
+  normalizeAdminPermissions,
+  summarizePermissions,
+} from './utils/adminPermissions';
 import {
   INITIAL_CREATIVE_WORKS,
   INITIAL_DEPARTED,
@@ -190,6 +198,14 @@ function MainApp() {
   const [realIsSuperAdmin, setRealIsSuperAdmin] = useState(false);
   const [realIsAdmin, setRealIsAdmin] = useState(false);
   const [realIsApproved, setRealIsApproved] = useState(false);
+  const [adminPermissions, setAdminPermissions] = useState<AdminPermissions>(NO_ADMIN_PERMISSIONS);
+  const [adminRoster, setAdminRoster] = useState<AdminRosterEntry[]>([]);
+
+  const currentPermissions = useMemo<AdminPermissions>(() => {
+    if (realIsSuperAdmin) return FULL_ADMIN_PERMISSIONS;
+    if (realIsAdmin) return adminPermissions;
+    return NO_ADMIN_PERMISSIONS;
+  }, [realIsSuperAdmin, realIsAdmin, adminPermissions]);
 
   // Portal data (members strictly come from cloud Firestore — zero localStorage fallback)
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(() =>
@@ -318,6 +334,8 @@ function MainApp() {
         setRealIsSuperAdmin(false);
         setRealIsAdmin(false);
         setRealIsApproved(false);
+        setAdminPermissions(NO_ADMIN_PERMISSIONS);
+        setAdminRoster([]);
         setAuthReady(true);
         return;
       }
@@ -326,6 +344,7 @@ function MainApp() {
         currentUser.emailVerified && isSystemSuperAdminEmail(currentUser.email);
       let adminDocExists = false;
       let adminDocSuper = false;
+      let adminDocRawPermissions: unknown = undefined;
       let approvedDocExists = false;
       let adminResolved = false;
       let approvedResolved = false;
@@ -337,6 +356,13 @@ function MainApp() {
         setRealIsSuperAdmin(isSuperFlag);
         setRealIsAdmin(isAdminFlag);
         setRealIsApproved(isApprovedFlag);
+        if (isSuperFlag) {
+          setAdminPermissions(FULL_ADMIN_PERMISSIONS);
+        } else if (isAdminFlag) {
+          setAdminPermissions(normalizeAdminPermissions(adminDocRawPermissions, false));
+        } else {
+          setAdminPermissions(NO_ADMIN_PERMISSIONS);
+        }
         if (adminResolved && approvedResolved) {
           setAuthReady(true);
         }
@@ -347,6 +373,7 @@ function MainApp() {
         setRealIsSuperAdmin(true);
         setRealIsAdmin(true);
         setRealIsApproved(true);
+        setAdminPermissions(FULL_ADMIN_PERMISSIONS);
       }
 
       unsubAdmin = onSnapshot(
@@ -354,12 +381,14 @@ function MainApp() {
         (snap) => {
           adminDocExists = snap.exists();
           adminDocSuper = snap.exists() && snap.data()?.role === 'super_admin';
+          adminDocRawPermissions = snap.exists() ? snap.data()?.permissions : undefined;
           adminResolved = true;
           applyFlags();
         },
         () => {
           adminDocExists = false;
           adminDocSuper = false;
+          adminDocRawPermissions = undefined;
           adminResolved = true;
           applyFlags();
         }
@@ -630,13 +659,29 @@ function MainApp() {
           const albSnap = await getDocs(query(collection(db, 'photoAlbums'), limit(50)));
           if (active && !albSnap.empty) {
             setPhotoAlbums(
-              albSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PhotoAlbum, 'id'>) }))
+              albSnap.docs.map((d) => {
+                const raw = d.data() as Record<string, unknown>;
+                return {
+                  ...(raw as Omit<PhotoAlbum, 'id'>),
+                  id: d.id,
+                  createdAt: toIsoTimestamp(raw.createdAt),
+                  updatedAt: toIsoTimestamp(raw.updatedAt),
+                };
+              })
             );
           }
           const vidSnap = await getDocs(query(collection(db, 'videoItems'), limit(50)));
           if (active && !vidSnap.empty) {
             setVideoItems(
-              vidSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VideoItem, 'id'>) }))
+              vidSnap.docs.map((d) => {
+                const raw = d.data() as Record<string, unknown>;
+                return {
+                  ...(raw as Omit<VideoItem, 'id'>),
+                  id: d.id,
+                  createdAt: toIsoTimestamp(raw.createdAt),
+                  updatedAt: toIsoTimestamp(raw.updatedAt),
+                };
+              })
             );
           }
         } catch {
@@ -668,55 +713,87 @@ function MainApp() {
     }
 
     if (realIsAdmin) {
-      // Flat parallel listener on `approvedMembers` so pending list matches members vs approvedMembers exactly
-      const unsubApprovedList = onSnapshot(
-        collection(db, 'approvedMembers'),
+      // Flat parallel listener on `admins` so Super Admin can inspect/manage Assistant Admin roster & permissions
+      const unsubAdmins = onSnapshot(
+        collection(db, 'admins'),
         (snap) => {
-          const ids = new Set<string>();
-          const emails = new Set<string>();
-          snap.docs.forEach((d) => {
-            ids.add(d.id);
+          const roster: AdminRosterEntry[] = snap.docs.map((d) => {
             const raw = d.data() as Record<string, unknown>;
-            if (typeof raw.ownerUid === 'string' && raw.ownerUid.trim()) {
-              ids.add(raw.ownerUid.trim());
-            }
-            if (typeof raw.memberId === 'string' && raw.memberId.trim()) {
-              ids.add(raw.memberId.trim());
-            }
-            if (typeof raw.email === 'string' && raw.email.trim()) {
-              emails.add(raw.email.trim().toLowerCase());
-            }
+            const role: AdminRosterEntry['role'] =
+              raw.role === 'super_admin' ? 'super_admin' : 'assistant_admin';
+            return {
+              uid: d.id,
+              role,
+              email: typeof raw.email === 'string' ? raw.email : '',
+              fullNameEn: typeof raw.fullNameEn === 'string' ? raw.fullNameEn : undefined,
+              permissions: normalizeAdminPermissions(raw.permissions, role === 'super_admin'),
+              grantedBy: typeof raw.grantedBy === 'string' ? raw.grantedBy : undefined,
+              grantedAt: toIsoTimestamp(raw.grantedAt),
+            };
           });
-          setApprovedRoster({ ids, emails });
+          setAdminRoster(roster);
         },
-        (err) => {
-          console.error('approvedMembers list snapshot error:', err);
-          setApprovedRoster({ ids: new Set<string>(), emails: new Set<string>() });
+        () => {
+          setAdminRoster([]);
         }
       );
-      unsubs.push(unsubApprovedList);
+      unsubs.push(unsubAdmins);
 
-      // Flat parallel listener on `users` so Google Sign-In & legacy user docs never go unseen
-      const unsubUsers = onSnapshot(
-        collection(db, 'users'),
-        (snap) => {
-          const mappedUsers = snap.docs.map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            return normalizeUserDocToMemberProfile(
-              d.id,
-              raw,
-              toIsoTimestamp(raw.createdAt),
-              toIsoTimestamp(raw.updatedAt)
-            );
-          });
-          setUserDocs(filterRealMembers(mappedUsers));
-        },
-        (err) => {
-          console.error('Users snapshot error:', err);
-          setUserDocs([]);
-        }
-      );
-      unsubs.push(unsubUsers);
+      if (currentPermissions.members) {
+        // Flat parallel listener on `approvedMembers` so pending list matches members vs approvedMembers exactly
+        const unsubApprovedList = onSnapshot(
+          collection(db, 'approvedMembers'),
+          (snap) => {
+            const ids = new Set<string>();
+            const emails = new Set<string>();
+            snap.docs.forEach((d) => {
+              ids.add(d.id);
+              const raw = d.data() as Record<string, unknown>;
+              if (typeof raw.ownerUid === 'string' && raw.ownerUid.trim()) {
+                ids.add(raw.ownerUid.trim());
+              }
+              if (typeof raw.memberId === 'string' && raw.memberId.trim()) {
+                ids.add(raw.memberId.trim());
+              }
+              if (typeof raw.email === 'string' && raw.email.trim()) {
+                emails.add(raw.email.trim().toLowerCase());
+              }
+            });
+            setApprovedRoster({ ids, emails });
+          },
+          (err) => {
+            console.error('approvedMembers list snapshot error:', err);
+            setApprovedRoster({ ids: new Set<string>(), emails: new Set<string>() });
+          }
+        );
+        unsubs.push(unsubApprovedList);
+
+        // Flat parallel listener on `users` so Google Sign-In & legacy user docs never go unseen
+        const unsubUsers = onSnapshot(
+          collection(db, 'users'),
+          (snap) => {
+            const mappedUsers = snap.docs.map((d) => {
+              const raw = d.data() as Record<string, unknown>;
+              return normalizeUserDocToMemberProfile(
+                d.id,
+                raw,
+                toIsoTimestamp(raw.createdAt),
+                toIsoTimestamp(raw.updatedAt)
+              );
+            });
+            setUserDocs(filterRealMembers(mappedUsers));
+          },
+          (err) => {
+            console.error('Users snapshot error:', err);
+            setUserDocs([]);
+          }
+        );
+        unsubs.push(unsubUsers);
+      } else {
+        setApprovedRoster({ ids: new Set<string>(), emails: new Set<string>() });
+        setUserDocs([]);
+        seenPendingIdsRef.current = null;
+      }
 
       const unsubNotifs = onSnapshot(
         collection(db, 'notifications'),
@@ -742,6 +819,7 @@ function MainApp() {
       );
       unsubs.push(unsubNotifs);
     } else {
+      setAdminRoster([]);
       setApprovedRoster({ ids: new Set<string>(), emails: new Set<string>() });
       setUserDocs([]);
       setAdminNotifications([]);
@@ -753,11 +831,11 @@ function MainApp() {
       active = false;
       unsubs.forEach((fn) => fn());
     };
-  }, [authReady, user, realIsApproved, realIsAdmin]);
+  }, [authReady, user, realIsApproved, realIsAdmin, currentPermissions.members]);
 
   // Unified pending list comparing `members` directly against `approvedMembers` (plus any unlinked pending `users` doc)
   const pendingMembersList = useMemo(() => {
-    if (!realIsAdmin) return [];
+    if (!realIsAdmin || !currentPermissions.members) return [];
     const byOwnerUid = new Map<string, MemberProfile>();
     const finalizedOwnerUids = new Set<string>();
 
@@ -784,20 +862,22 @@ function MainApp() {
       const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return tb - ta;
     });
-  }, [realIsAdmin, members, userDocs, approvedRoster]);
+  }, [realIsAdmin, currentPermissions.members, members, userDocs, approvedRoster]);
 
   const approvedMembersList = useMemo(() => {
     if (!realIsAdmin && !realIsApproved) return [];
     return members.filter((m) =>
-      realIsAdmin ? isApprovedAgainstApproved(m, approvedRoster) : isApprovedRegistration(m)
+      realIsAdmin && currentPermissions.members
+        ? isApprovedAgainstApproved(m, approvedRoster)
+        : isApprovedRegistration(m)
     );
-  }, [realIsAdmin, realIsApproved, members, approvedRoster]);
+  }, [realIsAdmin, currentPermissions.members, realIsApproved, members, approvedRoster]);
 
   const pendingMembersCount = pendingMembersList.length;
 
   // Lightweight browser notification when a genuinely new pending user arrives (NO AudioContext / NO loops)
   useEffect(() => {
-    if (!realIsAdmin || !membersLoaded) {
+    if (!realIsAdmin || !currentPermissions.members || !membersLoaded) {
       seenPendingIdsRef.current = null;
       return;
     }
@@ -842,7 +922,7 @@ function MainApp() {
         // Ignore browsers requiring service worker notifications
       }
     }
-  }, [realIsAdmin, membersLoaded, pendingMembersList, showToast]);
+  }, [realIsAdmin, currentPermissions.members, membersLoaded, pendingMembersList, showToast]);
 
   // Helper to ensure ANY signed-in unapproved user (including Google Sign-In) has a pending record
   const ensurePendingRecordForUser = useCallback(async (currentUser: User) => {
@@ -1458,7 +1538,7 @@ function MainApp() {
     setSiteConfig(clean);
     writeLocal({ siteConfig: clean });
 
-    if (user && realIsAdmin) {
+    if (user && currentPermissions.history) {
       try {
         await setDoc(doc(db, 'siteConfig', 'main'), {
           ...clean,
@@ -1578,7 +1658,7 @@ function MainApp() {
     patch: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role' | 'isSample'>
   ) => {
     const target = members.find((m) => m.id === id);
-    if (!user || !target || (target.ownerUid !== user.uid && !realIsAdmin)) {
+    if (!user || !target || (target.ownerUid !== user.uid && !currentPermissions.members)) {
       return;
     }
     try {
@@ -1617,7 +1697,7 @@ function MainApp() {
 
   // Admin: Save dynamic professions, custom optional fields & category order to Firestore
   const handleSaveFormConfig = async (nextConfig: FormConfig) => {
-    if (!user || !realIsAdmin) return;
+    if (!user || !currentPermissions.formConfig) return;
     try {
       await setDoc(doc(db, 'appSettings', 'formConfig'), {
         professions: nextConfig.professions,
@@ -1644,7 +1724,7 @@ function MainApp() {
   // Admin: Reorder Creative Works category tabs and persist in Firestore
   const handleReorderCreativeCategories = async (nextOrder: CreativeCategory[]) => {
     setFormConfig((prev) => ({ ...prev, creativeCategoryOrder: nextOrder }));
-    if (!user || !realIsAdmin) return;
+    if (!user || !(currentPermissions.formConfig || currentPermissions.creative)) return;
     try {
       await setDoc(doc(db, 'appSettings', 'formConfig'), {
         professions: formConfig.professions,
@@ -1664,7 +1744,7 @@ function MainApp() {
 
   // Admin: Directly add a new approved member with next sequential Member ID (COC XXX)
   const handleAddMemberByAdmin = async (data: AdminMemberFormData) => {
-    if (!user || !realIsAdmin) return;
+    if (!user || !currentPermissions.members) return;
     const ownerUid = `admin-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     const id = `mem-${ownerUid}`;
     const assignedCode = computeNextMemberCode(members);
@@ -1723,7 +1803,18 @@ function MainApp() {
 
   // Admin: Edit any member profile (pending or approved)
   const handleUpdateMemberByAdmin = async (id: string, data: AdminMemberFormData) => {
-    if (!user || !realIsAdmin) return;
+    if (!user || !currentPermissions.members) return;
+    const target = members.find((m) => m.id === id);
+    if (!realIsSuperAdmin && target?.role === 'super_admin') {
+      showToast(
+        t(
+          lang,
+          'সহকারী অ্যাডমিন মূল অ্যাডমিনের প্রোফাইল পরিবর্তন করতে পারবেন না।',
+          'Assistant Admins cannot modify the Super Admin profile.'
+        )
+      );
+      return;
+    }
     try {
       await updateDoc(doc(db, 'members', id), {
         fullNameEn: data.fullNameEn,
@@ -1765,7 +1856,7 @@ function MainApp() {
     const target =
       members.find((m) => m.id === id) ||
       pendingMembersList.find((m) => m.id === id);
-    if (!user || !realIsAdmin || !target) return;
+    if (!user || !currentPermissions.members || !target) return;
 
     const assignedCode = target.memberCode || computeNextMemberCode(members);
     const isFirstRealMember = assignedCode === 'COC 001';
@@ -1941,7 +2032,7 @@ function MainApp() {
     const target =
       members.find((m) => m.id === id) ||
       pendingMembersList.find((m) => m.id === id);
-    if (!user || !realIsAdmin || !target) return;
+    if (!user || !currentPermissions.members || !target) return;
     try {
       if (target.sourceCollection !== 'users') {
         await updateDoc(doc(db, 'members', id), {
@@ -2085,51 +2176,88 @@ function MainApp() {
     }
   }, [realIsAdmin, adminNotifications, user, showToast]);
 
-  const handleToggleAssistantAdmin = async (member: MemberProfile) => {
-    if (!user || !realIsSuperAdmin || member.isSample) return;
-    const nextRole: MemberProfile['role'] =
-      member.role === 'assistant_admin' ? 'member' : 'assistant_admin';
+  const handleSaveAssistantAdmin = async (
+    member: MemberProfile,
+    permissions: AdminPermissions,
+    isNew: boolean
+  ) => {
+    if (!user || !realIsSuperAdmin || member.isSample || member.role === 'super_admin') return;
+    const targetNameBn = member.fullNameBn || member.fullNameEn;
+    const targetNameEn = member.fullNameEn || member.fullNameBn;
+    const permSummaryBn = summarizePermissions(permissions, 'bn');
+    const permSummaryEn = summarizePermissions(permissions, 'en');
+    try {
+      await updateDoc(doc(db, 'members', member.id), {
+        role: 'assistant_admin',
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'admins', member.ownerUid), {
+        role: 'assistant_admin',
+        email: member.email,
+        fullNameEn: member.fullNameEn,
+        permissions,
+        grantedBy: user.uid,
+        grantedAt: serverTimestamp(),
+      });
+      await recordAdminRoleNotification({
+        action: isNew ? 'promote_assistant' : 'update_permissions',
+        target: member,
+        titleBn: isNew ? 'নতুন সহকারী অ্যাডমিন নিয়োগ' : 'সহকারী অ্যাডমিনের অনুমতি পরিবর্তন',
+        titleEn: isNew
+          ? 'New Assistant Admin Appointed'
+          : 'Assistant Admin Permissions Updated',
+        messageBn: isNew
+          ? `${targetNameBn}-কে সহকারী অ্যাডমিন হিসেবে নিয়োগ দেওয়া হয়েছে। অনুমতি: ${permSummaryBn}`
+          : `${targetNameBn}-এর সহকারী অ্যাডমিন অনুমতি আপডেট হয়েছে। সক্রিয়: ${permSummaryBn}`,
+        messageEn: isNew
+          ? `${targetNameEn} has been appointed as Assistant Admin. Permissions: ${permSummaryEn}`
+          : `${targetNameEn}'s Assistant Admin permissions were updated. Active: ${permSummaryEn}`,
+      });
+      showToast(
+        isNew
+          ? t(
+              lang,
+              'সহকারী অ্যাডমিন হিসেবে নিয়োগ দেওয়া হয়েছে।',
+              'Assistant Admin appointed.'
+            )
+          : t(
+              lang,
+              'সহকারী অ্যাডমিনের অনুমতি সংরক্ষিত হয়েছে।',
+              'Assistant Admin permissions saved.'
+            )
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `admins/${member.ownerUid}`);
+    }
+  };
+
+  const handleRevokeAssistantAdmin = async (member: MemberProfile) => {
+    if (!user || !realIsSuperAdmin || member.isSample || member.role === 'super_admin') return;
     const targetNameBn = member.fullNameBn || member.fullNameEn;
     const targetNameEn = member.fullNameEn || member.fullNameBn;
     try {
       await updateDoc(doc(db, 'members', member.id), {
-        role: nextRole,
+        role: 'member',
         updatedAt: serverTimestamp(),
       });
-      if (nextRole === 'assistant_admin') {
-        await setDoc(doc(db, 'admins', member.ownerUid), {
-          role: 'assistant_admin',
-          email: member.email,
-          fullNameEn: member.fullNameEn,
-          grantedBy: user.uid,
-          grantedAt: serverTimestamp(),
-        });
-        await recordAdminRoleNotification({
-          action: 'promote_assistant',
-          target: member,
-          titleBn: 'নতুন সহকারী অ্যাডমিন নিয়োগ',
-          titleEn: 'New Assistant Admin Appointed',
-          messageBn: `${targetNameBn}-কে সহকারী অ্যাডমিন হিসেবে নিয়োগ দেওয়া হয়েছে।`,
-          messageEn: `${targetNameEn} has been appointed as Assistant Admin.`,
-        });
-      } else {
-        await deleteDoc(doc(db, 'admins', member.ownerUid));
-        await recordAdminRoleNotification({
-          action: 'revoke_assistant',
-          target: member,
-          titleBn: 'সহকারী অ্যাডমিন পদ প্রত্যাহার',
-          titleEn: 'Assistant Admin Role Revoked',
-          messageBn: `${targetNameBn}-এর সহকারী অ্যাডমিন পদ প্রত্যাহার করা হয়েছে।`,
-          messageEn: `${targetNameEn}'s Assistant Admin role has been revoked.`,
-        });
-      }
+      await deleteDoc(doc(db, 'admins', member.ownerUid));
+      await recordAdminRoleNotification({
+        action: 'revoke_assistant',
+        target: member,
+        titleBn: 'সহকারী অ্যাডমিন পদ প্রত্যাহার',
+        titleEn: 'Assistant Admin Role Revoked',
+        messageBn: `${targetNameBn}-এর সহকারী অ্যাডমিন পদ প্রত্যাহার করা হয়েছে।`,
+        messageEn: `${targetNameEn}'s Assistant Admin role has been revoked.`,
+      });
       showToast(
-        nextRole === 'assistant_admin'
-          ? t(lang, 'সহকারী অ্যাডমিন হিসেবে নিয়োগ দেওয়া হয়েছে।', 'Promoted to Assistant Admin.')
-          : t(lang, 'সহকারী অ্যাডমিন পদ প্রত্যাহার করা হয়েছে।', 'Assistant Admin role revoked.')
+        t(
+          lang,
+          'সহকারী অ্যাডমিন পদ প্রত্যাহার করা হয়েছে।',
+          'Assistant Admin role revoked.'
+        )
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `admins/${member.ownerUid}`);
+      handleFirestoreError(err, OperationType.DELETE, `admins/${member.ownerUid}`);
     }
   };
 
@@ -2137,7 +2265,9 @@ function MainApp() {
     const target =
       members.find((m) => m.id === id) ||
       pendingMembersList.find((m) => m.id === id);
-    if (!user || !realIsAdmin) return;
+    if (!user || !currentPermissions.members) return;
+    if (target?.role === 'super_admin') return;
+    if (target?.role === 'assistant_admin' && !realIsSuperAdmin) return;
     try {
       if (!target || target.sourceCollection !== 'users') {
         await deleteDoc(doc(db, 'members', id));
@@ -2221,7 +2351,7 @@ function MainApp() {
       updatedAt: nowIso,
       ...data,
     };
-    if (user && realIsAdmin) {
+    if (user && currentPermissions.notices) {
       try {
         await setDoc(doc(db, 'notices', id), {
           ...data,
@@ -2247,7 +2377,7 @@ function MainApp() {
     id: string,
     patch: Partial<Omit<NoticeItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>>
   ) => {
-    if (user && realIsAdmin) {
+    if (user && currentPermissions.notices) {
       try {
         await updateDoc(doc(db, 'notices', id), {
           ...patch,
@@ -2265,7 +2395,7 @@ function MainApp() {
   };
 
   const handleDeleteNotice = async (id: string) => {
-    if (user && realIsAdmin) {
+    if (user && currentPermissions.notices) {
       try {
         await deleteDoc(doc(db, 'notices', id));
       } catch {
@@ -2326,7 +2456,14 @@ function MainApp() {
     data: Omit<PhotoAlbum, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
   ) => {
     const id = `alb-${Date.now()}`;
-    const item: PhotoAlbum = { id, authorUid: user?.uid || 'preview-admin', ...data };
+    const nowIso = new Date().toISOString();
+    const item: PhotoAlbum = {
+      id,
+      authorUid: user?.uid || 'preview-admin',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      ...data,
+    };
     if (user && effectiveCanViewPrivate) {
       try {
         await setDoc(doc(db, 'photoAlbums', id), {
@@ -2353,7 +2490,7 @@ function MainApp() {
   ) => {
     const target = photoAlbums.find((a) => a.id === id);
     if (user && effectiveCanViewPrivate) {
-      const canEdit = realIsAdmin || target?.authorUid === user.uid;
+      const canEdit = currentPermissions.gallery || target?.authorUid === user.uid;
       if (canEdit) {
         try {
           await updateDoc(doc(db, 'photoAlbums', id), {
@@ -2375,7 +2512,7 @@ function MainApp() {
 
   const handleDeleteAlbum = async (id: string) => {
     const target = photoAlbums.find((a) => a.id === id);
-    const canDelete = realIsAdmin || (Boolean(user) && target?.authorUid === user?.uid);
+    const canDelete = currentPermissions.gallery || (Boolean(user) && target?.authorUid === user?.uid);
     if (user && canDelete) {
       try {
         await deleteDoc(doc(db, 'photoAlbums', id));
@@ -2395,8 +2532,15 @@ function MainApp() {
     data: Omit<VideoItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
   ) => {
     const id = `vid-${Date.now()}`;
-    const item: VideoItem = { id, authorUid: user?.uid || 'preview-admin', ...data };
-    if (user && realIsAdmin) {
+    const nowIso = new Date().toISOString();
+    const item: VideoItem = {
+      id,
+      authorUid: user?.uid || 'preview-admin',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      ...data,
+    };
+    if (user && currentPermissions.gallery) {
       try {
         await setDoc(doc(db, 'videoItems', id), {
           ...data,
@@ -2417,7 +2561,7 @@ function MainApp() {
   };
 
   const handleDeleteVideo = async (id: string) => {
-    if (user && realIsAdmin) {
+    if (user && currentPermissions.gallery) {
       try {
         await deleteDoc(doc(db, 'videoItems', id));
       } catch {
@@ -2476,7 +2620,7 @@ function MainApp() {
     data: Omit<CreativeWork, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
   ) => {
     const target = creativeWorks.find((w) => w.id === id);
-    const canEdit = realIsAdmin || (Boolean(user) && target?.authorUid === user?.uid);
+    const canEdit = currentPermissions.creative || (Boolean(user) && target?.authorUid === user?.uid);
     if (user && canEdit) {
       try {
         await updateDoc(doc(db, 'creativeWorks', id), {
@@ -2522,7 +2666,7 @@ function MainApp() {
       await Promise.all(
         updates.map(async (u) => {
           const target = creativeWorks.find((w) => w.id === u.id);
-          const canEdit = realIsAdmin || target?.authorUid === user.uid;
+          const canEdit = currentPermissions.creative || target?.authorUid === user.uid;
           if (!canEdit) return;
           try {
             await updateDoc(doc(db, 'creativeWorks', u.id), {
@@ -2539,7 +2683,7 @@ function MainApp() {
 
   const handleDeleteWork = async (id: string) => {
     const target = creativeWorks.find((w) => w.id === id);
-    const canDelete = realIsAdmin || (Boolean(user) && target?.authorUid === user?.uid);
+    const canDelete = currentPermissions.creative || (Boolean(user) && target?.authorUid === user?.uid);
     if (user && canDelete) {
       try {
         await deleteDoc(doc(db, 'creativeWorks', id));
@@ -2630,7 +2774,7 @@ function MainApp() {
   ) => {
     if (!user) return;
     const target = opinionTopics.find((item) => item.id === id);
-    const canEdit = realIsAdmin || (target && target.authorUid === user.uid);
+    const canEdit = currentPermissions.opinions || (target && target.authorUid === user.uid);
     if (!canEdit) return;
     const safeTitleBn = (data.titleBn || data.titleEn || '').trim().slice(0, 200);
     const safeTitleEn = (data.titleEn || data.titleBn || '').trim().slice(0, 200);
@@ -2656,7 +2800,7 @@ function MainApp() {
   const handleDeleteOpinionTopic = async (id: string) => {
     if (!user) return;
     const target = opinionTopics.find((item) => item.id === id);
-    const canDelete = realIsAdmin || (target && target.authorUid === user.uid);
+    const canDelete = currentPermissions.opinions || (target && target.authorUid === user.uid);
     if (!canDelete) return;
 
     try {
@@ -2707,7 +2851,7 @@ function MainApp() {
   const handleDeleteOpinionMessage = async (messageId: string) => {
     if (!user) return;
     const target = opinionMessages.find((m) => m.id === messageId);
-    const canDelete = realIsAdmin || (target && target.authorUid === user.uid);
+    const canDelete = currentPermissions.opinions || (target && target.authorUid === user.uid);
     if (!canDelete) return;
 
     try {
@@ -2779,17 +2923,17 @@ function MainApp() {
   };
 
   const handleGoToPendingApprovals = useCallback(() => {
-    if (!realIsAdmin) return;
+    if (!currentPermissions.members) return;
     setActivePage('admin');
     setFocusPendingToken((prev) => prev + 1);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [realIsAdmin]);
+  }, [currentPermissions.members]);
 
   const handleGoToPostNotice = useCallback(() => {
-    if (!realIsAdmin) return;
+    if (!currentPermissions.notices) return;
     setActivePage('admin');
     setFocusNoticesToken((prev) => prev + 1);
-  }, [realIsAdmin]);
+  }, [currentPermissions.notices]);
 
   const handleEnableNotifications = async () => {
     setUnreadNotices(0);
@@ -3036,11 +3180,15 @@ function MainApp() {
               <NotificationBell
                 lang={lang}
                 isAdmin={realIsAdmin}
+                canManageMembers={currentPermissions.members}
                 currentUid={user.uid}
                 notices={notices}
                 creativeWorks={creativeWorks}
                 opinionTopics={opinionTopics}
                 opinionMessages={opinionMessages}
+                photoAlbums={photoAlbums}
+                videoItems={videoItems}
+                approvedMembers={approvedMembersList}
                 members={members}
                 pendingMembers={pendingMembersList}
                 adminNotifications={realIsAdmin ? adminNotifications : []}
@@ -3089,7 +3237,8 @@ function MainApp() {
               worksCount={creativeWorks.length}
               isSignedIn={!!user}
               isApproved={realIsApproved}
-              isAdmin={realIsAdmin}
+              isAdmin={currentPermissions.members}
+              canEditSite={currentPermissions.history}
               isSystemSuperAdmin={isSystemSuperAdmin}
               userDisplayName={
                 myExistingProfile
@@ -3115,7 +3264,7 @@ function MainApp() {
             <HistoryPage
               lang={lang}
               siteConfig={siteConfig}
-              isAdmin={effectiveIsAdmin}
+              isAdmin={currentPermissions.history}
               onSaveConfig={handleSaveConfig}
             />
           )}
@@ -3124,7 +3273,7 @@ function MainApp() {
             <LogoPage
               lang={lang}
               siteConfig={siteConfig}
-              isAdmin={effectiveIsAdmin}
+              isAdmin={currentPermissions.history}
               onSaveConfig={handleSaveConfig}
             />
           )}
@@ -3140,7 +3289,7 @@ function MainApp() {
               builtInFieldLabels={formConfig.builtInFieldLabels || {}}
               canViewPrivate={effectiveCanViewPrivate}
               isSignedIn={!!user}
-              isAdmin={effectiveIsAdmin}
+              isAdmin={currentPermissions.gallery}
               isSystemSuperAdmin={isSystemSuperAdmin}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
@@ -3167,7 +3316,7 @@ function MainApp() {
               lang={lang}
               albums={photoAlbums}
               canViewPrivate={effectiveCanViewPrivate}
-              isAdmin={effectiveIsAdmin}
+              isAdmin={currentPermissions.gallery}
               isSignedIn={!!user}
               currentUid={user?.uid}
               onGoToLogin={handleGoToLogin}
@@ -3195,7 +3344,7 @@ function MainApp() {
               lang={lang}
               videos={videoItems}
               canViewPrivate={effectiveCanViewPrivate}
-              isAdmin={effectiveIsAdmin}
+              isAdmin={currentPermissions.gallery}
               isSignedIn={!!user}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
@@ -3211,7 +3360,7 @@ function MainApp() {
               members={members}
               activeTab={activeCreativeTab}
               categoryOrder={formConfig.creativeCategoryOrder}
-              isAdmin={effectiveIsAdmin}
+              isAdmin={currentPermissions.creative}
               isSystemSuperAdmin={isSystemSuperAdmin}
               canSubmitWork={effectiveCanViewPrivate}
               currentUid={user?.uid}
@@ -3238,7 +3387,7 @@ function MainApp() {
               currentUid={user.uid}
               currentUserNickname={currentUserNickname}
               currentUserFullName={currentUserFullName}
-              isAdmin={effectiveIsAdmin}
+              isAdmin={currentPermissions.opinions}
               onAddTopic={handleAddOpinionTopic}
               onUpdateTopic={handleUpdateOpinionTopic}
               onDeleteTopic={handleDeleteOpinionTopic}
@@ -3269,7 +3418,7 @@ function MainApp() {
             <ProfilePage
               lang={lang}
               profile={activeProfile}
-              isAdmin={effectiveIsAdmin}
+              isAdmin={currentPermissions.gallery}
               professions={formConfig.professions}
               customFields={formConfig.customFields}
               hiddenBuiltInFields={formConfig.hiddenBuiltInFields || []}
@@ -3294,9 +3443,12 @@ function MainApp() {
               siteConfig={siteConfig}
               formConfig={formConfig}
               isRealSuperAdmin={realIsSuperAdmin}
+              permissions={currentPermissions}
+              adminRoster={adminRoster}
               onApproveMember={handleApproveMember}
               onRejectMember={handleRejectMember}
-              onToggleAssistantAdmin={handleToggleAssistantAdmin}
+              onSaveAssistantAdmin={handleSaveAssistantAdmin}
+              onRevokeAssistantAdmin={handleRevokeAssistantAdmin}
               onAddMemberByAdmin={handleAddMemberByAdmin}
               onUpdateMemberByAdmin={handleUpdateMemberByAdmin}
               onDeleteMember={handleDeleteMember}
