@@ -662,41 +662,70 @@ function MainApp() {
       );
       unsubs.push(unsubMembers);
 
-      // Load private photo & video galleries once per session
-      (async () => {
-        try {
-          const albSnap = await getDocs(query(collection(db, 'photoAlbums'), limit(50)));
-          if (active && !albSnap.empty) {
-            setPhotoAlbums(
-              albSnap.docs.map((d) => {
-                const raw = d.data() as Record<string, unknown>;
-                return {
-                  ...(raw as Omit<PhotoAlbum, 'id'>),
-                  id: d.id,
-                  createdAt: toIsoTimestamp(raw.createdAt),
-                  updatedAt: toIsoTimestamp(raw.updatedAt),
-                };
-              })
-            );
-          }
-          const vidSnap = await getDocs(query(collection(db, 'videoItems'), limit(50)));
-          if (active && !vidSnap.empty) {
-            setVideoItems(
-              vidSnap.docs.map((d) => {
-                const raw = d.data() as Record<string, unknown>;
-                return {
-                  ...(raw as Omit<VideoItem, 'id'>),
-                  id: d.id,
-                  createdAt: toIsoTimestamp(raw.createdAt),
-                  updatedAt: toIsoTimestamp(raw.updatedAt),
-                };
-              })
-            );
-          }
-        } catch {
-          // Graceful fallback to sample gallery data when not yet seeded
+      // Real-time Photo Gallery & Video Gallery listeners (powers live galleries & Notification Bell)
+      const getItemTimeMs = (iso?: string, fallbackId?: string): number => {
+        if (iso) {
+          const parsed = new Date(iso).getTime();
+          if (!Number.isNaN(parsed) && parsed > 0) return parsed;
         }
-      })();
+        if (fallbackId) {
+          const match = fallbackId.match(/(\d{13})/);
+          if (match) return Number(match[1]);
+        }
+        return 0;
+      };
+
+      const unsubAlbums = onSnapshot(
+        query(collection(db, 'photoAlbums'), limit(100)),
+        (snap) => {
+          if (!active || snap.empty) return;
+          const list: PhotoAlbum[] = snap.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...(raw as Omit<PhotoAlbum, 'id'>),
+              id: d.id,
+              createdAt: toIsoTimestamp(raw.createdAt),
+              updatedAt: toIsoTimestamp(raw.updatedAt),
+            };
+          });
+          list.sort(
+            (a, b) =>
+              getItemTimeMs(b.createdAt, b.id) - getItemTimeMs(a.createdAt, a.id)
+          );
+          setPhotoAlbums(list);
+          writeLocal({ photoAlbums: list });
+        },
+        () => {
+          // Graceful fallback to cached/sample gallery data on offline error
+        }
+      );
+      unsubs.push(unsubAlbums);
+
+      const unsubVideos = onSnapshot(
+        query(collection(db, 'videoItems'), limit(100)),
+        (snap) => {
+          if (!active || snap.empty) return;
+          const list: VideoItem[] = snap.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...(raw as Omit<VideoItem, 'id'>),
+              id: d.id,
+              createdAt: toIsoTimestamp(raw.createdAt),
+              updatedAt: toIsoTimestamp(raw.updatedAt),
+            };
+          });
+          list.sort(
+            (a, b) =>
+              getItemTimeMs(b.createdAt, b.id) - getItemTimeMs(a.createdAt, a.id)
+          );
+          setVideoItems(list);
+          writeLocal({ videoItems: list });
+        },
+        () => {
+          // Graceful fallback to cached/sample gallery data on offline error
+        }
+      );
+      unsubs.push(unsubVideos);
     } else {
       const unsubOwn = onSnapshot(
         query(collection(db, 'members'), where('ownerUid', '==', user.uid), limit(5)),

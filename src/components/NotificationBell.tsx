@@ -203,18 +203,24 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       });
     }
     for (const a of photoAlbums) {
+      if (a.authorUid === 'seed-admin') continue;
+      const albumTs = getTimestampMs(a.createdAt, a.id);
+      if (!albumTs) continue;
       entries.push({
         kind: 'album',
         id: `album-${a.id}`,
-        timestamp: getTimestampMs(a.createdAt, a.id),
+        timestamp: albumTs,
         data: a,
       });
     }
     for (const v of videoItems) {
+      if (v.authorUid === 'seed-admin') continue;
+      const videoTs = getTimestampMs(v.createdAt, v.id);
+      if (!videoTs) continue;
       entries.push({
         kind: 'video',
         id: `video-${v.id}`,
-        timestamp: getTimestampMs(v.createdAt, v.id),
+        timestamp: videoTs,
         data: v,
       });
     }
@@ -613,10 +619,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
                     if (entry.kind === 'album') {
                       const a = entry.data;
-                      const authorName =
-                        memberNicknameByUid.get(a.authorUid) ||
-                        t(lang, 'একজন বন্ধু', 'A batchmate');
-                      const albumTitle = t(lang, a.titleBn, a.titleEn);
+                      const albumTitle = t(lang, a.titleBn || a.titleEn, a.titleEn || a.titleBn);
                       const timeStr = formatNotificationTime(entry.timestamp, lang);
                       return (
                         <button
@@ -634,7 +637,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
                               <span className="text-[#B45309] font-semibold">
-                                {t(lang, 'ছবি / অ্যালবাম', 'Photos & Albums')}
+                                {t(lang, 'ছবির গ্যালারি', 'Photo Gallery')}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>{timeStr}</span>
@@ -642,8 +645,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                             <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
                               {t(
                                 lang,
-                                `${authorName} নতুন ছবি / অ্যালবাম যোগ করেছেন: ${albumTitle}`,
-                                `${authorName} added a new photo album: ${albumTitle}`
+                                `ফটো গ্যালারিতে নতুন ছবি আপলোড হয়েছে: ${albumTitle}`,
+                                `New photos uploaded to the Photo Gallery: ${albumTitle}`
                               )}
                             </p>
                           </div>
@@ -653,10 +656,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
                     if (entry.kind === 'video') {
                       const v = entry.data;
-                      const authorName =
-                        memberNicknameByUid.get(v.authorUid) ||
-                        t(lang, 'একজন বন্ধু', 'A batchmate');
-                      const videoTitle = t(lang, v.titleBn, v.titleEn);
+                      const videoTitle = t(lang, v.titleBn || v.titleEn, v.titleEn || v.titleBn);
                       const timeStr = formatNotificationTime(entry.timestamp, lang);
                       return (
                         <button
@@ -674,7 +674,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
                               <span className="text-[#7A1C24] font-semibold">
-                                {t(lang, 'নতুন ভিডিও', 'New Video')}
+                                {t(lang, 'ভিডিও গ্যালারি', 'Video Gallery')}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>{timeStr}</span>
@@ -682,8 +682,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                             <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug">
                               {t(
                                 lang,
-                                `${authorName} একটি নতুন ভিডিও যোগ করেছেন: ${videoTitle}`,
-                                `${authorName} added a new video: ${videoTitle}`
+                                `ভিডিও গ্যালারিতে নতুন ভিডিও আপলোড হয়েছে: ${videoTitle}`,
+                                `New video uploaded to the Video Gallery: ${videoTitle}`
                               )}
                             </p>
                           </div>
