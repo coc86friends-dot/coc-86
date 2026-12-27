@@ -361,12 +361,19 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
           const showThumbImage = Boolean(thumbSrc && !failedThumbs[thumbKey]);
           const canManage = isAdmin || (Boolean(currentUid) && video.authorUid === currentUid);
 
-          const ytId = extractYouTubeVideoId(video.driveUrl);
-          const driveId = !ytId ? extractGoogleDriveFileId(video.driveUrl) : null;
+          const ytId =
+            extractYouTubeVideoId(video.driveUrl) ||
+            extractYouTubeVideoId(video.embedUrl || '');
+          const driveId = !ytId
+            ? extractGoogleDriveFileId(video.driveUrl) ||
+              extractGoogleDriveFileId(video.embedUrl || '')
+            : null;
           const isYouTube = Boolean(ytId);
           const isDrive =
             !isYouTube &&
-            (Boolean(driveId) || video.driveUrl.includes('drive.google.com'));
+            (Boolean(driveId) ||
+              video.driveUrl.includes('drive.google.com') ||
+              (video.embedUrl || '').includes('drive.google.com'));
           const externalLabel = isYouTube
             ? t(lang, 'YouTube-এ দেখুন', 'Watch on YouTube')
             : isDrive
@@ -519,9 +526,12 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
               </div>
 
               {(() => {
-                const modalYtId = extractYouTubeVideoId(activeVideo.driveUrl);
+                const modalYtId =
+                  extractYouTubeVideoId(activeVideo.driveUrl) ||
+                  extractYouTubeVideoId(activeVideo.embedUrl || '');
                 const modalDriveId = !modalYtId
-                  ? extractGoogleDriveFileId(activeVideo.driveUrl)
+                  ? extractGoogleDriveFileId(activeVideo.driveUrl) ||
+                    extractGoogleDriveFileId(activeVideo.embedUrl || '')
                   : null;
                 const isRealDriveId =
                   Boolean(modalDriveId) &&
@@ -533,18 +543,25 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                   undefined;
 
                 if (isRealDriveId && !driveNativeFailed) {
+                  const primaryStream = `https://drive.google.com/uc?export=download&id=${modalDriveId}`;
+                  const secondaryStream = `https://drive.google.com/uc?id=${modalDriveId}&export=download`;
                   return (
                     <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-black shrink-0 flex items-center justify-center">
                       <video
                         key={`drive-native-${modalDriveId}`}
-                        src={`https://drive.google.com/uc?export=download&id=${modalDriveId}`}
                         controls
                         playsInline
-                        preload="metadata"
+                        preload="auto"
                         poster={modalPoster}
                         onError={() => setDriveNativeFailed(true)}
                         className="w-full h-full object-contain bg-black"
-                      />
+                      >
+                        <source src={primaryStream} type="video/mp4" />
+                        <source
+                          src={secondaryStream}
+                          onError={() => setDriveNativeFailed(true)}
+                        />
+                      </video>
                     </div>
                   );
                 }

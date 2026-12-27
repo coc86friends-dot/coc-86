@@ -185,7 +185,12 @@ export function extractGoogleDriveFileId(rawUrl: string): string | null {
   const looseFileMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
   if (looseFileMatch?.[1] && trimmed.includes('google.com')) return looseFileMatch[1];
   const openIdMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (openIdMatch?.[1] && trimmed.includes('drive.google.com')) return openIdMatch[1];
+  if (
+    openIdMatch?.[1] &&
+    (trimmed.includes('drive.google.com') || trimmed.includes('drive.usercontent.google.com'))
+  ) {
+    return openIdMatch[1];
+  }
   return null;
 }
 
