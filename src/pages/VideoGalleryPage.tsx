@@ -13,10 +13,13 @@ import {
   Share2,
   Pencil,
   ImagePlus,
+  ExternalLink,
 } from 'lucide-react';
 import { Language, VideoItem } from '../types';
 import {
   extractGoogleDriveEmbedUrl,
+  extractGoogleDriveFileId,
+  extractYouTubeVideoId,
   getSafeAvatarSrc,
   getVideoAutoThumbnailUrl,
   getVideoPlayerEmbedUrl,
@@ -353,6 +356,17 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
           const showThumbImage = Boolean(thumbSrc && !failedThumbs[thumbKey]);
           const canManage = isAdmin || (Boolean(currentUid) && video.authorUid === currentUid);
 
+          const isYouTube = Boolean(extractYouTubeVideoId(video.driveUrl));
+          const isDrive =
+            !isYouTube &&
+            (Boolean(extractGoogleDriveFileId(video.driveUrl)) ||
+              video.driveUrl.includes('drive.google.com'));
+          const externalLabel = isYouTube
+            ? t(lang, 'YouTube-এ দেখুন', 'Watch on YouTube')
+            : isDrive
+            ? t(lang, 'Drive-এ দেখুন', 'Open in Drive')
+            : t(lang, 'লিংক খুলুন', 'Open Link');
+
           return (
             <article
               key={video.id}
@@ -367,9 +381,9 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                     `${video.titleBn || video.titleEn} দেখুন`,
                     `Watch ${video.titleEn || video.titleBn}`
                   )}
-                  className="aspect-video w-full bg-[#0B4120] text-white flex items-center justify-center relative group cursor-pointer overflow-hidden"
+                  className="relative block aspect-video w-full bg-[#0B4120] overflow-hidden cursor-pointer group"
                 >
-                  {showThumbImage && (
+                  {showThumbImage ? (
                     <>
                       <img
                         src={thumbSrc!}
@@ -379,21 +393,23 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                         onError={() =>
                           setFailedThumbs((prev) => ({ ...prev, [thumbKey]: true }))
                         }
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        className="w-full h-full object-cover block group-hover:scale-105 transition-transform duration-300"
                       />
                       <div
                         aria-hidden="true"
-                        className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/10 group-hover:from-black/75 transition-colors"
+                        className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent group-hover:from-black/75 transition-colors pointer-events-none"
                       />
                     </>
-                  )}
+                  ) : null}
 
-                  <div className="relative z-10 w-15 h-15 sm:w-16 sm:h-16 rounded-full bg-[#D95D24]/95 group-hover:bg-[#B84919] group-hover:scale-105 flex items-center justify-center shadow-lg transition-all">
-                    <Play className="w-7 h-7 fill-current ml-0.5 text-white" />
+                  <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/55 group-hover:bg-[#D95D24] border-2 border-white/80 group-hover:border-white group-hover:scale-105 flex items-center justify-center shadow-lg backdrop-blur-xs transition-all">
+                      <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5 text-white" />
+                    </div>
                   </div>
 
                   {(video.year || video.duration) && (
-                    <span className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-md bg-black/75 text-[#F4A261] text-xs font-semibold tabular-nums backdrop-blur-xs">
+                    <span className="absolute bottom-3 left-3 z-20 px-2.5 py-1 rounded-md bg-black/75 text-[#F4A261] text-xs font-semibold tabular-nums backdrop-blur-xs pointer-events-none">
                       {video.year}
                       {video.year && video.duration ? ' · ' : ''}
                       {video.duration}
@@ -423,14 +439,15 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                     <Film className="w-4 h-4 shrink-0" />
                     <span>{t(lang, 'ভিডিও দেখুন', 'Watch Video')}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleShareVideo(video)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  <a
+                    href={video.driveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium transition-colors whitespace-nowrap"
                   >
-                    <Share2 className="w-4 h-4 shrink-0" />
-                    <span>{t(lang, 'লিংক শেয়ার', 'Share Link')}</span>
-                  </button>
+                    <ExternalLink className="w-4 h-4 shrink-0" />
+                    <span>{externalLabel}</span>
+                  </a>
                 </div>
 
                 {canManage && (
@@ -466,14 +483,14 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/85 p-3 sm:p-6"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/85 p-2 sm:p-4"
             onClick={() => setActiveVideo(null)}
           >
             <div
-              className="w-full max-w-3xl bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]"
+              className="w-[96vw] max-w-3xl bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[94dvh]"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-white shrink-0">
+              <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-200 bg-white shrink-0">
                 <h3 className="font-display text-base sm:text-lg font-bold text-[#116530] truncate">
                   {t(
                     lang,
@@ -492,7 +509,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
               </div>
 
               {activeEmbedUrl ? (
-                <div className="aspect-video w-full bg-black shrink-0">
+                <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-black shrink-0">
                   <iframe
                     src={activeEmbedUrl}
                     title={activeVideo.titleEn || activeVideo.titleBn}
@@ -502,7 +519,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                   />
                 </div>
               ) : (
-                <div className="aspect-video w-full bg-slate-900 text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
+                <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-slate-900 text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
                   <Film className="w-12 h-12 text-[#F4A261]" />
                   <p className="text-sm sm:text-base text-slate-200 max-w-md">
                     {t(
