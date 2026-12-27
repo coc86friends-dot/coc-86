@@ -281,7 +281,7 @@ service cloud.firestore {
 
     function isValidVideoItem(data) {
       return data.keys().hasAll(['titleEn', 'titleBn', 'year', 'driveUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['titleEn', 'titleBn', 'descriptionEn', 'descriptionBn', 'year', 'duration', 'driveUrl', 'embedUrl', 'thumbnailUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['titleEn', 'titleBn', 'descriptionEn', 'descriptionBn', 'year', 'duration', 'driveUrl', 'embedUrl', 'thumbnailUrl', 'externalDriveUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
         isStr(data.titleEn, 1, 200) &&
         isStr(data.titleBn, 1, 200) &&
         isOptStr(data, 'descriptionEn', 2000) &&
@@ -291,6 +291,7 @@ service cloud.firestore {
         isStr(data.driveUrl, 1, 1000) &&
         isOptStr(data, 'embedUrl', 1000) &&
         isOptStr(data, 'thumbnailUrl', 350000) &&
+        isOptStr(data, 'externalDriveUrl', 1000) &&
         isValidId(data.authorUid) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;

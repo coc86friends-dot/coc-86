@@ -174,6 +174,8 @@
         "duration": { "type": "string", "maxLength": 30 },
         "driveUrl": { "type": "string", "maxLength": 1000 },
         "embedUrl": { "type": "string", "maxLength": 1000 },
+        "thumbnailUrl": { "type": "string", "maxLength": 350000 },
+        "externalDriveUrl": { "type": "string", "maxLength": 1000 },
         "authorUid": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

@@ -84,6 +84,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
   const [year, setYear] = useState('2026');
   const [duration, setDuration] = useState('06:00');
   const [driveUrl, setDriveUrl] = useState('');
+  const [externalDriveUrl, setExternalDriveUrl] = useState('');
   const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [thumbBusy, setThumbBusy] = useState(false);
   const [thumbInfo, setThumbInfo] = useState('');
@@ -123,6 +124,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
     setYear('2026');
     setDuration('06:00');
     setDriveUrl('');
+    setExternalDriveUrl('');
     setThumbnailUrl('');
     setThumbInfo('');
     setThumbError('');
@@ -149,6 +151,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
     setYear(video.year || '2026');
     setDuration(video.duration || '');
     setDriveUrl(video.driveUrl || '');
+    setExternalDriveUrl(video.externalDriveUrl || '');
     setThumbnailUrl(video.thumbnailUrl || '');
     setShowForm(true);
   };
@@ -309,6 +312,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
         duration: duration.trim(),
         driveUrl: cleanUrl,
         embedUrl,
+        externalDriveUrl: externalDriveUrl.trim(),
         thumbnailUrl: thumbnailUrl.trim(),
       };
 
@@ -374,11 +378,18 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
             (Boolean(driveId) ||
               video.driveUrl.includes('drive.google.com') ||
               (video.embedUrl || '').includes('drive.google.com'));
-          const externalLabel = t(lang, 'Drive-এ দেখুন', 'View on Drive');
-          const externalHref =
-            isDrive && driveId
+          const rawCustomDrive = (video.externalDriveUrl || '').trim();
+          const customDriveId = rawCustomDrive ? extractGoogleDriveFileId(rawCustomDrive) : null;
+          const driveHref = rawCustomDrive
+            ? customDriveId
+              ? `https://drive.google.com/file/d/${customDriveId}/preview`
+              : rawCustomDrive
+            : isDrive
+            ? driveId
               ? `https://drive.google.com/file/d/${driveId}/preview`
-              : video.driveUrl;
+              : video.driveUrl
+            : null;
+          const showDriveButton = Boolean(driveHref);
 
           return (
             <article
@@ -443,24 +454,28 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
               </div>
 
               <div className="px-5 sm:px-6 pb-5 sm:pb-6 flex items-center justify-between gap-2.5">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className={`flex flex-wrap items-center gap-2 ${!showDriveButton && !canManage ? 'flex-1' : ''}`}>
                   <button
                     type="button"
                     onClick={() => setActiveVideo(video)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      !showDriveButton && !canManage ? 'w-full' : ''
+                    }`}
                   >
                     <Film className="w-4 h-4 shrink-0" />
                     <span>{t(lang, 'ভিডিও দেখুন', 'Watch Video')}</span>
                   </button>
-                  <a
-                    href={externalHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium transition-colors whitespace-nowrap"
-                  >
-                    <ExternalLink className="w-4 h-4 shrink-0" />
-                    <span>{externalLabel}</span>
-                  </a>
+                  {showDriveButton && driveHref && (
+                    <a
+                      href={driveHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium transition-colors whitespace-nowrap"
+                    >
+                      <ExternalLink className="w-4 h-4 shrink-0" />
+                      <span>{t(lang, 'Drive-এ দেখুন', 'View on Drive')}</span>
+                    </a>
+                  )}
                 </div>
 
                 {canManage && (
@@ -539,9 +554,8 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                   undefined;
 
                 if (isRealDriveId && !driveNativeFailed) {
-                  const stream720p = `https://lh3.googleusercontent.com/d/${modalDriveId}=m22`;
-                  const stream360p = `https://lh3.googleusercontent.com/d/${modalDriveId}=m18`;
-                  const streamFallback = `https://drive.google.com/uc?export=download&id=${modalDriveId}`;
+                  const primaryStream = `https://drive.usercontent.google.com/download?id=${modalDriveId}&export=download&confirm=t`;
+                  const secondaryStream = `https://drive.google.com/uc?export=download&id=${modalDriveId}`;
                   return (
                     <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-black shrink-0 flex items-center justify-center">
                       <video
@@ -553,10 +567,9 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                         onError={() => setDriveNativeFailed(true)}
                         className="w-full h-full object-contain bg-black"
                       >
-                        <source src={stream720p} type="video/mp4" />
-                        <source src={stream360p} type="video/mp4" />
+                        <source src={primaryStream} type="video/mp4" />
                         <source
-                          src={streamFallback}
+                          src={secondaryStream}
                           type="video/mp4"
                           onError={() => setDriveNativeFailed(true)}
                         />
@@ -704,18 +717,55 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1">
-                    {t(lang, 'YouTube / Google Drive ভিডিও লিংক *', 'YouTube / Google Drive Video Link *')}
-                  </label>
-                  <input
-                    required
-                    type="url"
-                    placeholder="https://www.youtube.com/watch?v=... or https://drive.google.com/file/d/.../view"
-                    value={driveUrl}
-                    onChange={(e) => setDriveUrl(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
-                  />
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700 mb-1">
+                      {t(
+                        lang,
+                        'ভিডিও প্লে লিংক * (YouTube বা Google Drive)',
+                        'Video Play URL * (YouTube or Google Drive)'
+                      )}
+                    </label>
+                    <input
+                      required
+                      type="url"
+                      placeholder="https://www.youtube.com/watch?v=... or https://drive.google.com/file/d/.../view"
+                      value={driveUrl}
+                      onChange={(e) => setDriveUrl(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {t(
+                        lang,
+                        'এই লিংকটি অ্যাপের ভিডিও প্লেয়ার মডালের ভেতরে সরাসরি চলবে।',
+                        'This link plays directly inside the in-app Video Player modal.'
+                      )}
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700 mb-1">
+                      {t(
+                        lang,
+                        'Google Drive ডাউনলোড / ভিউ লিংক (ঐচ্ছিক)',
+                        'Google Drive Download / View Link (Optional)'
+                      )}
+                    </label>
+                    <input
+                      type="url"
+                      placeholder="https://drive.google.com/file/d/.../view"
+                      value={externalDriveUrl}
+                      onChange={(e) => setExternalDriveUrl(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {t(
+                        lang,
+                        'ফাঁকা না থাকলে কার্ডে "Drive-এ দেখুন" বাটন দেখানো হবে (YouTube ভিডিওতে ফাঁকা রাখলে বাটনটি লুকানো থাকবে)।',
+                        'When filled (or if the primary link is Google Drive), cards display the "View on Drive" button. Leave blank for YouTube-only videos to hide the button.'
+                      )}
+                    </p>
+                  </div>
                 </div>
 
                 {/* Optional Custom Thumbnail Upload (100–200 KB compressor) */}
