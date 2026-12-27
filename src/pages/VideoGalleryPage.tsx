@@ -374,11 +374,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
             (Boolean(driveId) ||
               video.driveUrl.includes('drive.google.com') ||
               (video.embedUrl || '').includes('drive.google.com'));
-          const externalLabel = isYouTube
-            ? t(lang, 'YouTube-এ দেখুন', 'Watch on YouTube')
-            : isDrive
-            ? t(lang, 'Drive-এ দেখুন', 'Open in Drive')
-            : t(lang, 'লিংক খুলুন', 'Open Link');
+          const externalLabel = t(lang, 'Drive-এ দেখুন', 'View on Drive');
           const externalHref =
             isDrive && driveId
               ? `https://drive.google.com/file/d/${driveId}/preview`
@@ -543,22 +539,25 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                   undefined;
 
                 if (isRealDriveId && !driveNativeFailed) {
-                  const primaryStream = `https://drive.google.com/uc?export=download&id=${modalDriveId}`;
-                  const secondaryStream = `https://drive.google.com/uc?id=${modalDriveId}&export=download`;
+                  const stream720p = `https://lh3.googleusercontent.com/d/${modalDriveId}=m22`;
+                  const stream360p = `https://lh3.googleusercontent.com/d/${modalDriveId}=m18`;
+                  const streamFallback = `https://drive.google.com/uc?export=download&id=${modalDriveId}`;
                   return (
                     <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-black shrink-0 flex items-center justify-center">
                       <video
                         key={`drive-native-${modalDriveId}`}
                         controls
                         playsInline
-                        preload="auto"
+                        preload="metadata"
                         poster={modalPoster}
                         onError={() => setDriveNativeFailed(true)}
                         className="w-full h-full object-contain bg-black"
                       >
-                        <source src={primaryStream} type="video/mp4" />
+                        <source src={stream720p} type="video/mp4" />
+                        <source src={stream360p} type="video/mp4" />
                         <source
-                          src={secondaryStream}
+                          src={streamFallback}
+                          type="video/mp4"
                           onError={() => setDriveNativeFailed(true)}
                         />
                       </video>
