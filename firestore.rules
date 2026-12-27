@@ -281,7 +281,7 @@ service cloud.firestore {
 
     function isValidVideoItem(data) {
       return data.keys().hasAll(['titleEn', 'titleBn', 'year', 'driveUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['titleEn', 'titleBn', 'descriptionEn', 'descriptionBn', 'year', 'duration', 'driveUrl', 'embedUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['titleEn', 'titleBn', 'descriptionEn', 'descriptionBn', 'year', 'duration', 'driveUrl', 'embedUrl', 'thumbnailUrl', 'authorUid', 'createdAt', 'updatedAt']) &&
         isStr(data.titleEn, 1, 200) &&
         isStr(data.titleBn, 1, 200) &&
         isOptStr(data, 'descriptionEn', 2000) &&
@@ -290,6 +290,7 @@ service cloud.firestore {
         isOptStr(data, 'duration', 30) &&
         isStr(data.driveUrl, 1, 1000) &&
         isOptStr(data, 'embedUrl', 1000) &&
+        isOptStr(data, 'thumbnailUrl', 350000) &&
         isValidId(data.authorUid) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;
@@ -561,8 +562,8 @@ service cloud.firestore {
       allow get: if isValidId(videoId) && (isApprovedMember() || isAdmin());
       allow list: if isApprovedMember() || isAdmin();
       allow create: if isValidId(videoId) && isValidVideoItem(incoming()) && hasAdminPermission('gallery', true) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(videoId) && isValidVideoItem(incoming()) && hasAdminPermission('gallery', true) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(videoId) && hasAdminPermission('gallery', true);
+      allow update: if isValidId(videoId) && isValidVideoItem(incoming()) && (hasAdminPermission('gallery', true) || (isApprovedMember() && existing().authorUid == request.auth.uid)) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(videoId) && (hasAdminPermission('gallery', true) || (isApprovedMember() && existing().authorUid == request.auth.uid));
     }
 
     // Creative Works Showcase (Public read, Approved member create/own-manage, permitted Admin full manage)

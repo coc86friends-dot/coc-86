@@ -2700,8 +2700,41 @@ function MainApp() {
     showToast(t(lang, 'ভিডিও লিংক যুক্ত হয়েছে।', 'Video added.'));
   };
 
+  const handleUpdateVideo = async (
+    id: string,
+    data: Omit<VideoItem, 'id' | 'authorUid' | 'createdAt' | 'updatedAt'>
+  ) => {
+    const target = videoItems.find((v) => v.id === id);
+    const canEdit =
+      currentPermissions.gallery ||
+      (Boolean(user) && target?.authorUid === user?.uid);
+    if (user && canEdit) {
+      try {
+        await updateDoc(doc(db, 'videoItems', id), {
+          ...data,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `videoItems/${id}`);
+      }
+    }
+    const nowIso = new Date().toISOString();
+    setVideoItems((prev) => {
+      const next = prev.map((v) =>
+        v.id === id ? { ...v, ...data, updatedAt: nowIso } : v
+      );
+      writeLocal({ videoItems: next });
+      return next;
+    });
+    showToast(t(lang, 'ভিডিও তথ্য আপডেট হয়েছে।', 'Video updated successfully.'));
+  };
+
   const handleDeleteVideo = async (id: string) => {
-    if (user && currentPermissions.gallery) {
+    const target = videoItems.find((v) => v.id === id);
+    const canDelete =
+      currentPermissions.gallery ||
+      (Boolean(user) && target?.authorUid === user?.uid);
+    if (user && canDelete) {
       try {
         await deleteDoc(doc(db, 'videoItems', id));
       } catch {
@@ -3507,10 +3540,13 @@ function MainApp() {
               canViewPrivate={effectiveCanViewPrivate}
               isAdmin={currentPermissions.gallery}
               isSignedIn={!!user}
+              currentUid={user?.uid || ''}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
               onAddVideo={handleAddVideo}
+              onUpdateVideo={handleUpdateVideo}
               onDeleteVideo={handleDeleteVideo}
+              onShowToast={showToast}
             />
           )}
 

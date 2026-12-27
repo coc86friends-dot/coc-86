@@ -160,19 +160,80 @@ export function isValidSafeUrl(url: string): boolean {
   }
 }
 
+export function extractYouTubeVideoId(rawUrl: string): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  const patterns = [
+    /(?:youtube\.com\/watch\?(?:.*&)?v=)([a-zA-Z0-9_-]{6,})/,
+    /(?:youtu\.be\/)([a-zA-Z0-9_-]{6,})/,
+    /(?:youtube\.com\/shorts\/)([a-zA-Z0-9_-]{6,})/,
+    /(?:youtube\.com\/embed\/)([a-zA-Z0-9_-]{6,})/,
+    /(?:youtube\.com\/live\/)([a-zA-Z0-9_-]{6,})/,
+  ];
+  for (const re of patterns) {
+    const m = trimmed.match(re);
+    if (m?.[1]) return m[1];
+  }
+  return null;
+}
+
+export function extractGoogleDriveFileId(rawUrl: string): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  const fileMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (fileMatch?.[1]) return fileMatch[1];
+  const looseFileMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (looseFileMatch?.[1] && trimmed.includes('google.com')) return looseFileMatch[1];
+  const openIdMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (openIdMatch?.[1] && trimmed.includes('drive.google.com')) return openIdMatch[1];
+  return null;
+}
+
+export function getVideoAutoThumbnailUrl(rawUrl: string): string | null {
+  if (!rawUrl || rawUrl.includes('Sample') || rawUrl.includes('COC86')) return null;
+  const ytId = extractYouTubeVideoId(rawUrl);
+  if (ytId) return `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`;
+  const driveId = extractGoogleDriveFileId(rawUrl);
+  if (driveId) return `https://drive.google.com/thumbnail?id=${driveId}&sz=w1000`;
+  return null;
+}
+
+export function getVideoPlayerEmbedUrl(
+  rawUrl: string,
+  storedEmbedUrl?: string
+): string | null {
+  const ytId = extractYouTubeVideoId(rawUrl);
+  if (ytId && !ytId.includes('Sample') && !ytId.includes('COC86')) {
+    return `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0`;
+  }
+  const driveId = extractGoogleDriveFileId(rawUrl);
+  if (driveId && !driveId.includes('Sample') && !driveId.includes('COC86')) {
+    return `https://drive.google.com/file/d/${driveId}/preview`;
+  }
+  if (
+    storedEmbedUrl &&
+    storedEmbedUrl.startsWith('https://') &&
+    !storedEmbedUrl.includes('Sample') &&
+    !storedEmbedUrl.includes('COC86')
+  ) {
+    const storedYt = extractYouTubeVideoId(storedEmbedUrl);
+    if (storedYt) {
+      return `https://www.youtube.com/embed/${storedYt}?autoplay=1&rel=0`;
+    }
+    return storedEmbedUrl;
+  }
+  return null;
+}
+
 export function extractGoogleDriveEmbedUrl(rawUrl: string): string | null {
   if (!rawUrl) return null;
-  const fileMatch = rawUrl.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
-  if (fileMatch) {
-    return `https://drive.google.com/file/d/${fileMatch[1]}/preview`;
+  const driveId = extractGoogleDriveFileId(rawUrl);
+  if (driveId) {
+    return `https://drive.google.com/file/d/${driveId}/preview`;
   }
-  const openIdMatch = rawUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (openIdMatch && rawUrl.includes('drive.google.com')) {
-    return `https://drive.google.com/file/d/${openIdMatch[1]}/preview`;
-  }
-  const ytMatch = rawUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{6,})/);
-  if (ytMatch) {
-    return `https://www.youtube.com/embed/${ytMatch[1]}`;
+  const ytId = extractYouTubeVideoId(rawUrl);
+  if (ytId) {
+    return `https://www.youtube.com/embed/${ytId}`;
   }
   return null;
 }

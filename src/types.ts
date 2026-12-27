@@ -242,6 +242,7 @@ export interface VideoItem {
   duration?: string;
   driveUrl: string;
   embedUrl?: string;
+  thumbnailUrl?: string;
   authorUid: string;
   createdAt?: string;
   updatedAt?: string;
