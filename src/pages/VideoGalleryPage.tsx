@@ -68,9 +68,14 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
   onShowToast,
 }) => {
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null);
+  const [driveNativeFailed, setDriveNativeFailed] = useState(false);
   const [failedThumbs, setFailedThumbs] = useState<Record<string, boolean>>({});
   const [showForm, setShowForm] = useState(false);
   const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
+
+  useEffect(() => {
+    setDriveNativeFailed(false);
+  }, [activeVideo?.id]);
 
   const [titleBn, setTitleBn] = useState('');
   const [titleEn, setTitleEn] = useState('');
@@ -356,16 +361,21 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
           const showThumbImage = Boolean(thumbSrc && !failedThumbs[thumbKey]);
           const canManage = isAdmin || (Boolean(currentUid) && video.authorUid === currentUid);
 
-          const isYouTube = Boolean(extractYouTubeVideoId(video.driveUrl));
+          const ytId = extractYouTubeVideoId(video.driveUrl);
+          const driveId = !ytId ? extractGoogleDriveFileId(video.driveUrl) : null;
+          const isYouTube = Boolean(ytId);
           const isDrive =
             !isYouTube &&
-            (Boolean(extractGoogleDriveFileId(video.driveUrl)) ||
-              video.driveUrl.includes('drive.google.com'));
+            (Boolean(driveId) || video.driveUrl.includes('drive.google.com'));
           const externalLabel = isYouTube
             ? t(lang, 'YouTube-এ দেখুন', 'Watch on YouTube')
             : isDrive
             ? t(lang, 'Drive-এ দেখুন', 'Open in Drive')
             : t(lang, 'লিংক খুলুন', 'Open Link');
+          const externalHref =
+            isDrive && driveId
+              ? `https://drive.google.com/file/d/${driveId}/preview`
+              : video.driveUrl;
 
           return (
             <article
@@ -440,7 +450,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                     <span>{t(lang, 'ভিডিও দেখুন', 'Watch Video')}</span>
                   </button>
                   <a
-                    href={video.driveUrl}
+                    href={externalHref}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium transition-colors whitespace-nowrap"
@@ -508,17 +518,58 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                 </button>
               </div>
 
-              {activeEmbedUrl ? (
-                <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-black shrink-0">
-                  <iframe
-                    src={activeEmbedUrl}
-                    title={activeVideo.titleEn || activeVideo.titleBn}
-                    className="w-full h-full border-0"
-                    allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                    allowFullScreen
-                  />
-                </div>
-              ) : (
+              {(() => {
+                const modalYtId = extractYouTubeVideoId(activeVideo.driveUrl);
+                const modalDriveId = !modalYtId
+                  ? extractGoogleDriveFileId(activeVideo.driveUrl)
+                  : null;
+                const isRealDriveId =
+                  Boolean(modalDriveId) &&
+                  !modalDriveId!.includes('Sample') &&
+                  !modalDriveId!.includes('COC86');
+                const modalPoster =
+                  getSafeAvatarSrc(activeVideo.thumbnailUrl) ||
+                  getVideoAutoThumbnailUrl(activeVideo.driveUrl) ||
+                  undefined;
+
+                if (isRealDriveId && !driveNativeFailed) {
+                  return (
+                    <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-black shrink-0 flex items-center justify-center">
+                      <video
+                        key={`drive-native-${modalDriveId}`}
+                        src={`https://drive.google.com/uc?export=download&id=${modalDriveId}`}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        poster={modalPoster}
+                        onError={() => setDriveNativeFailed(true)}
+                        className="w-full h-full object-contain bg-black"
+                      />
+                    </div>
+                  );
+                }
+
+                const fallbackIframeUrl =
+                  (isRealDriveId
+                    ? `https://drive.google.com/file/d/${modalDriveId}/preview`
+                    : null) || activeEmbedUrl;
+
+                if (fallbackIframeUrl) {
+                  return (
+                    <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-black shrink-0">
+                      <iframe
+                        src={fallbackIframeUrl}
+                        title={activeVideo.titleEn || activeVideo.titleBn}
+                        className="w-full h-full border-0"
+                        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                        allowFullScreen
+                      />
+                    </div>
+                  );
+                }
+
+                return null;
+              })() || (
                 <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-slate-900 text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
                   <Film className="w-12 h-12 text-[#F4A261]" />
                   <p className="text-sm sm:text-base text-slate-200 max-w-md">
