@@ -37,8 +37,14 @@ export default defineConfig(() => {
         },
       },
       VitePWA({
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.js',
+        injectManifest: {
+          injectionPoint: undefined,
+        },
+        injectRegister: null,
         registerType: 'autoUpdate',
-        injectRegister: 'auto',
         includeAssets: ['logo.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
@@ -71,81 +77,8 @@ export default defineConfig(() => {
             },
           ],
         },
-        workbox: {
-          skipWaiting: true,
-          clientsClaim: true,
-          cleanupOutdatedCaches: true,
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          // Precache static non-HTML/JS shell assets only so Vercel deploys always deliver fresh HTML & scripts
-          globPatterns: ['**/*.{ico,png,svg,woff,woff2,css}'],
-          navigateFallback: null,
-          runtimeCaching: [
-            {
-              urlPattern: ({ request }) =>
-                request.mode === 'navigate' || request.destination === 'document',
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'coc86-html-cache',
-                networkTimeoutSeconds: 4,
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 7,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: ({ request, url, sameOrigin }) =>
-                sameOrigin &&
-                (request.destination === 'script' || /\.m?js$/i.test(url.pathname)),
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'coc86-scripts-cache',
-                networkTimeoutSeconds: 4,
-                expiration: {
-                  maxEntries: 40,
-                  maxAgeSeconds: 60 * 60 * 24 * 7,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-          ],
-        },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

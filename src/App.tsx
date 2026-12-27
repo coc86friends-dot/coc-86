@@ -315,15 +315,32 @@ function MainApp() {
     } catch {
       // ignore storage errors
     }
-    testFirestoreConnection();
+    try {
+      void testFirestoreConnection().catch(() => {
+        // Non-blocking connection check
+      });
+    } catch {
+      // Ignore sync errors
+    }
   }, []);
 
-  // Auth listener & real-time RBAC verification (so approval & COC 001 super_admin unlock live)
+  // Auth listener & real-time RBAC verification with strict 3-second failsafe timeout
   useEffect(() => {
+    let active = true;
     let unsubAdmin: (() => void) | null = null;
     let unsubApproved: (() => void) | null = null;
+    let roleFailsafeTimer: ReturnType<typeof setTimeout> | null = null;
+    let unsubscribeAuth: (() => void) | null = null;
+
+    const clearRoleFailsafe = () => {
+      if (roleFailsafeTimer) {
+        clearTimeout(roleFailsafeTimer);
+        roleFailsafeTimer = null;
+      }
+    };
 
     const cleanupRoleSubs = () => {
+      clearRoleFailsafe();
       if (unsubAdmin) {
         unsubAdmin();
         unsubAdmin = null;
@@ -334,112 +351,179 @@ function MainApp() {
       }
     };
 
-    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
-      cleanupRoleSubs();
-      setUser(currentUser);
-      if (!currentUser) {
-        setRealIsSuperAdmin(false);
-        setRealIsAdmin(false);
-        setRealIsApproved(false);
-        setAdminPermissions(NO_ADMIN_PERMISSIONS);
-        setAdminRoster([]);
+    // Strict 3000ms failsafe so stalled auth or slow mobile networks never hang startup
+    const authFailsafeTimer = setTimeout(() => {
+      if (active) {
         setAuthReady(true);
-        return;
       }
+    }, 3000);
 
-      const isBootstrapAdmin =
-        currentUser.emailVerified && isSystemSuperAdminEmail(currentUser.email);
-      let adminDocExists = false;
-      let adminDocSuper = false;
-      let adminDocRawPermissions: unknown = undefined;
-      let approvedDocExists = false;
-      let adminResolved = false;
-      let approvedResolved = false;
+    try {
+      unsubscribeAuth = onAuthStateChanged(
+        auth,
+        (currentUser) => {
+          if (!active) return;
+          clearTimeout(authFailsafeTimer);
+          cleanupRoleSubs();
+          setUser(currentUser);
+          if (!currentUser) {
+            setRealIsSuperAdmin(false);
+            setRealIsAdmin(false);
+            setRealIsApproved(false);
+            setAdminPermissions(NO_ADMIN_PERMISSIONS);
+            setAdminRoster([]);
+            setAuthReady(true);
+            return;
+          }
 
-      const applyFlags = () => {
-        const isSuperFlag = isBootstrapAdmin || adminDocSuper;
-        const isAdminFlag = isBootstrapAdmin || adminDocExists;
-        const isApprovedFlag = isAdminFlag || approvedDocExists;
-        setRealIsSuperAdmin(isSuperFlag);
-        setRealIsAdmin(isAdminFlag);
-        setRealIsApproved(isApprovedFlag);
-        if (isSuperFlag) {
-          setAdminPermissions(FULL_ADMIN_PERMISSIONS);
-        } else if (isAdminFlag) {
-          setAdminPermissions(normalizeAdminPermissions(adminDocRawPermissions, false));
-        } else {
-          setAdminPermissions(NO_ADMIN_PERMISSIONS);
-        }
-        if (adminResolved && approvedResolved) {
+          const isBootstrapAdmin =
+            currentUser.emailVerified && isSystemSuperAdminEmail(currentUser.email);
+          let adminDocExists = false;
+          let adminDocSuper = false;
+          let adminDocRawPermissions: unknown = undefined;
+          let approvedDocExists = false;
+          let adminResolved = false;
+          let approvedResolved = false;
+
+          const applyFlags = () => {
+            if (!active) return;
+            const isSuperFlag = isBootstrapAdmin || adminDocSuper;
+            const isAdminFlag = isBootstrapAdmin || adminDocExists;
+            const isApprovedFlag = isAdminFlag || approvedDocExists;
+            setRealIsSuperAdmin(isSuperFlag);
+            setRealIsAdmin(isAdminFlag);
+            setRealIsApproved(isApprovedFlag);
+            if (isSuperFlag) {
+              setAdminPermissions(FULL_ADMIN_PERMISSIONS);
+            } else if (isAdminFlag) {
+              setAdminPermissions(normalizeAdminPermissions(adminDocRawPermissions, false));
+            } else {
+              setAdminPermissions(NO_ADMIN_PERMISSIONS);
+            }
+            if (adminResolved && approvedResolved) {
+              clearRoleFailsafe();
+              setAuthReady(true);
+            }
+          };
+
+          // Immediately apply bootstrap status while waiting for role docs
+          if (isBootstrapAdmin) {
+            setRealIsSuperAdmin(true);
+            setRealIsAdmin(true);
+            setRealIsApproved(true);
+            setAdminPermissions(FULL_ADMIN_PERMISSIONS);
+          }
+
+          // Strict 3000ms failsafe for role doc resolution
+          roleFailsafeTimer = setTimeout(() => {
+            if (!active) return;
+            adminResolved = true;
+            approvedResolved = true;
+            applyFlags();
+            setAuthReady(true);
+          }, 3000);
+
+          try {
+            unsubAdmin = onSnapshot(
+              doc(db, 'admins', currentUser.uid),
+              (snap) => {
+                adminDocExists = snap.exists();
+                adminDocSuper = snap.exists() && snap.data()?.role === 'super_admin';
+                adminDocRawPermissions = snap.exists() ? snap.data()?.permissions : undefined;
+                adminResolved = true;
+                applyFlags();
+              },
+              () => {
+                adminDocExists = false;
+                adminDocSuper = false;
+                adminDocRawPermissions = undefined;
+                adminResolved = true;
+                applyFlags();
+              }
+            );
+          } catch {
+            adminDocExists = false;
+            adminDocSuper = false;
+            adminDocRawPermissions = undefined;
+            adminResolved = true;
+            applyFlags();
+          }
+
+          try {
+            unsubApproved = onSnapshot(
+              doc(db, 'approvedMembers', currentUser.uid),
+              (snap) => {
+                approvedDocExists = snap.exists();
+                approvedResolved = true;
+                applyFlags();
+              },
+              () => {
+                approvedDocExists = false;
+                approvedResolved = true;
+                applyFlags();
+              }
+            );
+          } catch {
+            approvedDocExists = false;
+            approvedResolved = true;
+            applyFlags();
+          }
+        },
+        () => {
+          if (!active) return;
+          clearTimeout(authFailsafeTimer);
           setAuthReady(true);
         }
-      };
-
-      // Immediately apply bootstrap status while waiting for role docs
-      if (isBootstrapAdmin) {
-        setRealIsSuperAdmin(true);
-        setRealIsAdmin(true);
-        setRealIsApproved(true);
-        setAdminPermissions(FULL_ADMIN_PERMISSIONS);
-      }
-
-      unsubAdmin = onSnapshot(
-        doc(db, 'admins', currentUser.uid),
-        (snap) => {
-          adminDocExists = snap.exists();
-          adminDocSuper = snap.exists() && snap.data()?.role === 'super_admin';
-          adminDocRawPermissions = snap.exists() ? snap.data()?.permissions : undefined;
-          adminResolved = true;
-          applyFlags();
-        },
-        () => {
-          adminDocExists = false;
-          adminDocSuper = false;
-          adminDocRawPermissions = undefined;
-          adminResolved = true;
-          applyFlags();
-        }
       );
-
-      unsubApproved = onSnapshot(
-        doc(db, 'approvedMembers', currentUser.uid),
-        (snap) => {
-          approvedDocExists = snap.exists();
-          approvedResolved = true;
-          applyFlags();
-        },
-        () => {
-          approvedDocExists = false;
-          approvedResolved = true;
-          applyFlags();
-        }
-      );
-    });
+    } catch {
+      clearTimeout(authFailsafeTimer);
+      setAuthReady(true);
+    }
 
     return () => {
+      active = false;
+      clearTimeout(authFailsafeTimer);
       cleanupRoleSubs();
-      unsubscribeAuth();
+      if (unsubscribeAuth) unsubscribeAuth();
     };
   }, []);
 
-  // Load public collections from Firestore (creativeWorks uses its single live listener below)
+  // Load public collections from Firestore with non-blocking timeout & error handling
   useEffect(() => {
     let active = true;
     async function loadPublic() {
+      const fetchCfg = (async () => {
+        try {
+          const cfgSnap = await getDoc(doc(db, 'siteConfig', 'main'));
+          if (active && cfgSnap.exists()) {
+            setSiteConfig({ ...INITIAL_SITE_CONFIG, ...(cfgSnap.data() as SiteConfig) });
+          }
+        } catch {
+          // Keep seeded local data silently on cold start or unseeded rules
+        }
+      })();
+      const fetchDep = (async () => {
+        try {
+          const depSnap = await getDocs(query(collection(db, 'departedFriends'), limit(50)));
+          if (active && !depSnap.empty) {
+            setDepartedFriends(
+              depSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DepartedFriend, 'id'>) }))
+            );
+          }
+        } catch {
+          // Keep seeded local data silently on cold start or unseeded rules
+        }
+      })();
       try {
-        const cfgSnap = await getDoc(doc(db, 'siteConfig', 'main'));
-        if (active && cfgSnap.exists()) {
-          setSiteConfig({ ...INITIAL_SITE_CONFIG, ...(cfgSnap.data() as SiteConfig) });
-        }
-        const depSnap = await getDocs(query(collection(db, 'departedFriends'), limit(50)));
-        if (active && !depSnap.empty) {
-          setDepartedFriends(depSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DepartedFriend, 'id'>) })));
-        }
+        await Promise.race([
+          Promise.allSettled([fetchCfg, fetchDep]),
+          new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+        ]);
       } catch {
-        // Keep seeded local data silently on cold start or unseeded rules
+        // Ignore timeout/fetch errors
       }
     }
-    loadPublic();
+    void loadPublic();
 
     return () => {
       active = false;
@@ -629,39 +713,52 @@ function MainApp() {
 
     let active = true;
     const unsubs: Array<() => void> = [];
+    // Strict 3000ms failsafe so membersLoaded never hangs on slow/offline mobile networks
+    const membersFailsafeTimer = setTimeout(() => {
+      if (active) setMembersLoaded(true);
+    }, 3000);
+    unsubs.push(() => clearTimeout(membersFailsafeTimer));
 
     if (realIsApproved || realIsAdmin) {
-      const unsubMembers = onSnapshot(
-        collection(db, 'members'),
-        (snap) => {
-          const mapped = snap.docs.map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            return {
-              ...(raw as Omit<MemberProfile, 'id'>),
-              id: d.id,
-              sourceCollection: 'members' as const,
-              approvedAt: toIsoTimestamp(raw.approvedAt),
-              singlePhotoUpdatedAt: toIsoTimestamp(raw.singlePhotoUpdatedAt),
-              familyPhotoUpdatedAt: toIsoTimestamp(raw.familyPhotoUpdatedAt),
-              createdAt: toIsoTimestamp(raw.createdAt),
-              updatedAt: toIsoTimestamp(raw.updatedAt),
-            };
-          });
-          const realOnly = filterRealMembers(mapped);
-          realOnly.sort((a, b) => {
-            const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-            const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-            return ta - tb;
-          });
-          setMembers(realOnly);
-          setMembersLoaded(true);
-        },
-        (err) => {
-          console.error('Members snapshot error:', err);
-          setMembersLoaded(true);
-        }
-      );
-      unsubs.push(unsubMembers);
+      try {
+        const unsubMembers = onSnapshot(
+          collection(db, 'members'),
+          (snap) => {
+            clearTimeout(membersFailsafeTimer);
+            const mapped = snap.docs.map((d) => {
+              const raw = d.data() as Record<string, unknown>;
+              return {
+                ...(raw as Omit<MemberProfile, 'id'>),
+                id: d.id,
+                sourceCollection: 'members' as const,
+                approvedAt: toIsoTimestamp(raw.approvedAt),
+                singlePhotoUpdatedAt: toIsoTimestamp(raw.singlePhotoUpdatedAt),
+                familyPhotoUpdatedAt: toIsoTimestamp(raw.familyPhotoUpdatedAt),
+                createdAt: toIsoTimestamp(raw.createdAt),
+                updatedAt: toIsoTimestamp(raw.updatedAt),
+              };
+            });
+            const realOnly = filterRealMembers(mapped);
+            realOnly.sort((a, b) => {
+              const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+              const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+              return ta - tb;
+            });
+            setMembers(realOnly);
+            setMembersLoaded(true);
+          },
+          (err) => {
+            clearTimeout(membersFailsafeTimer);
+            console.error('Members snapshot error:', err);
+            setMembersLoaded(true);
+          }
+        );
+        unsubs.push(unsubMembers);
+      } catch (err) {
+        clearTimeout(membersFailsafeTimer);
+        console.error('Members listener setup error:', err);
+        setMembersLoaded(true);
+      }
 
       // Real-time Photo Gallery & Video Gallery listeners (powers live galleries & Notification Bell)
       const getItemTimeMs = (iso?: string, fallbackId?: string): number => {
@@ -728,30 +825,37 @@ function MainApp() {
       );
       unsubs.push(unsubVideos);
     } else {
-      const unsubOwn = onSnapshot(
-        query(collection(db, 'members'), where('ownerUid', '==', user.uid), limit(5)),
-        (snap) => {
-          const ownDocs = snap.docs.map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            return {
-              ...(raw as Omit<MemberProfile, 'id'>),
-              id: d.id,
-              sourceCollection: 'members' as const,
-              approvedAt: toIsoTimestamp(raw.approvedAt),
-              singlePhotoUpdatedAt: toIsoTimestamp(raw.singlePhotoUpdatedAt),
-              familyPhotoUpdatedAt: toIsoTimestamp(raw.familyPhotoUpdatedAt),
-              createdAt: toIsoTimestamp(raw.createdAt),
-              updatedAt: toIsoTimestamp(raw.updatedAt),
-            };
-          });
-          setMembers(filterRealMembers(ownDocs));
-          setMembersLoaded(true);
-        },
-        () => {
-          setMembersLoaded(true);
-        }
-      );
-      unsubs.push(unsubOwn);
+      try {
+        const unsubOwn = onSnapshot(
+          query(collection(db, 'members'), where('ownerUid', '==', user.uid), limit(5)),
+          (snap) => {
+            clearTimeout(membersFailsafeTimer);
+            const ownDocs = snap.docs.map((d) => {
+              const raw = d.data() as Record<string, unknown>;
+              return {
+                ...(raw as Omit<MemberProfile, 'id'>),
+                id: d.id,
+                sourceCollection: 'members' as const,
+                approvedAt: toIsoTimestamp(raw.approvedAt),
+                singlePhotoUpdatedAt: toIsoTimestamp(raw.singlePhotoUpdatedAt),
+                familyPhotoUpdatedAt: toIsoTimestamp(raw.familyPhotoUpdatedAt),
+                createdAt: toIsoTimestamp(raw.createdAt),
+                updatedAt: toIsoTimestamp(raw.updatedAt),
+              };
+            });
+            setMembers(filterRealMembers(ownDocs));
+            setMembersLoaded(true);
+          },
+          () => {
+            clearTimeout(membersFailsafeTimer);
+            setMembersLoaded(true);
+          }
+        );
+        unsubs.push(unsubOwn);
+      } catch {
+        clearTimeout(membersFailsafeTimer);
+        setMembersLoaded(true);
+      }
     }
 
     if (realIsAdmin) {
