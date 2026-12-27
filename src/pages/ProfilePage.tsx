@@ -62,6 +62,7 @@ interface ProfilePageProps {
     updated: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'>
   ) => Promise<void>;
   onOpenRegister: () => void;
+  openEditToken?: number;
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
@@ -75,8 +76,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   builtInFieldLabels = {},
   onUpdateProfile,
   onOpenRegister,
+  openEditToken = 0,
 }) => {
   const [editing, setEditing] = useState(false);
+  const lastEditTokenRef = useRef(0);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState(false);
 
@@ -249,6 +252,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setSavedMsg(false);
     setEditing(true);
   };
+
+  useEffect(() => {
+    if (openEditToken > 0 && openEditToken !== lastEditTokenRef.current && profile) {
+      lastEditTokenRef.current = openEditToken;
+      startEdit();
+    }
+  }, [openEditToken, profile]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

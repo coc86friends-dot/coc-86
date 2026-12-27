@@ -255,6 +255,7 @@ function MainApp() {
     return Notification.permission === 'granted';
   });
   const [focusPendingToken, setFocusPendingToken] = useState(0);
+  const [openProfileEditToken, setOpenProfileEditToken] = useState(0);
   const [focusNoticesToken, setFocusNoticesToken] = useState(0);
   const [focusAdminNotificationsToken, setFocusAdminNotificationsToken] = useState(0);
   const [focusOpinionTopicId, setFocusOpinionTopicId] = useState<string | null>(null);
@@ -3430,9 +3431,17 @@ function MainApp() {
               isSignedIn={!!user}
               isAdmin={currentPermissions.gallery}
               isSystemSuperAdmin={isSystemSuperAdmin}
+              isRealSuperAdmin={realIsSuperAdmin}
+              canManageMembers={currentPermissions.members}
+              currentUid={user?.uid || ''}
               onGoToLogin={handleGoToLogin}
               onOpenRegister={() => handleNavigate('register')}
               onOpenProfile={() => handleNavigate('profile')}
+              onEditOwnProfile={() => {
+                setOpenProfileEditToken((prev) => prev + 1);
+                handleNavigate('profile');
+              }}
+              onUpdateMemberByAdmin={handleUpdateMemberByAdmin}
               onAddMyWork={() => {
                 setOpenAddWorkModal(true);
                 handleNavigate('creative');
@@ -3581,6 +3590,7 @@ function MainApp() {
                 await handleUpdateProfile(activeProfile.id, updated);
               }}
               onOpenRegister={() => handleNavigate('register')}
+              openEditToken={openProfileEditToken}
             />
           )}
 

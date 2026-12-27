@@ -15,7 +15,10 @@ import {
   ZoomIn,
   Download,
   Lock,
+  Pencil,
+  UserSquare2,
 } from 'lucide-react';
+import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
 import { downloadImageFile } from '../utils/downloadHelper';
 import {
   BuiltInOptionalFieldKey,
@@ -50,9 +53,14 @@ interface DirectoryPageProps {
   isSignedIn: boolean;
   isAdmin?: boolean;
   isSystemSuperAdmin?: boolean;
+  isRealSuperAdmin?: boolean;
+  canManageMembers?: boolean;
+  currentUid?: string;
   onGoToLogin: () => void;
   onOpenRegister: () => void;
   onOpenProfile: () => void;
+  onEditOwnProfile?: () => void;
+  onUpdateMemberByAdmin?: (id: string, data: AdminMemberFormData) => Promise<void>;
   onAddMyWork: () => void;
 }
 
@@ -68,19 +76,26 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   isSignedIn,
   isAdmin = false,
   isSystemSuperAdmin = false,
+  isRealSuperAdmin = false,
+  canManageMembers = false,
+  currentUid = '',
   onGoToLogin,
   onOpenRegister,
   onOpenProfile,
+  onEditOwnProfile,
+  onUpdateMemberByAdmin,
   onAddMyWork,
 }) => {
   const [search, setSearch] = useState('');
   const [bloodFilter, setBloodFilter] = useState<string>('ALL');
   const [professionFilter, setProfessionFilter] = useState<string>('ALL');
   const [selected, setSelected] = useState<MemberProfile | null>(null);
+  const [editingMember, setEditingMember] = useState<MemberProfile | null>(null);
   const [familyLightbox, setFamilyLightbox] = useState<{
     src: string;
     title: string;
     memberId?: string;
+    isFamily: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -348,42 +363,79 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="p-6 bg-[#0B4120] text-white flex items-start justify-between gap-4">
-              <div className="flex items-center gap-4 min-w-0">
-                {getSafeAvatarSrc(selected.photoUrl) ? (
-                  <img
-                    src={getSafeAvatarSrc(selected.photoUrl)!}
-                    alt={selected.fullNameEn}
-                    referrerPolicy="no-referrer"
-                    className="w-16 h-16 rounded-full object-cover border-2 border-[#D95D24] bg-white shrink-0"
-                  />
-                ) : (
-                  <div className="w-16 h-16 rounded-full bg-[#116530] border-2 border-[#D95D24] text-[#FFE2CC] font-display text-xl font-bold flex items-center justify-center shrink-0">
-                    {getInitials(selected.fullNameEn)}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <h2 className="font-display text-2xl font-bold flex flex-wrap items-center gap-2">
-                    <span className="truncate">{selected.fullNameEn}</span>
-                    {selected.memberCode && (
-                      <span className="text-xs font-bold tabular-nums px-2.5 py-0.5 rounded bg-[#F59E0B] text-[#0F294A] shrink-0">
-                        {selected.memberCode}
-                      </span>
-                    )}
-                  </h2>
-                  <p className="text-lg text-[#F4A261] mt-0.5 truncate">{selected.fullNameBn}</p>
-                  <p className="text-sm text-slate-200 mt-1">
-                    {t(lang, 'ডাকনাম:', 'Nickname:')} {selected.nickname}
-                  </p>
-                </div>
-              </div>
+            <div className="relative p-5 sm:p-6 bg-[#0B4120] text-white">
               <button
+                type="button"
                 onClick={() => setSelected(null)}
-                className="p-1.5 rounded-lg text-slate-300 hover:bg-white/10 cursor-pointer"
-                aria-label="Close"
+                className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-slate-300 hover:bg-white/10 cursor-pointer"
+                aria-label={t(lang, 'বন্ধ করুন', 'Close')}
               >
                 <X className="w-5 h-5" />
               </button>
+
+              <div className="flex items-start gap-4 pr-10">
+                {getSafeAvatarSrc(selected.photoUrl) ? (
+                  <img
+                    src={getSafeAvatarSrc(selected.photoUrl)!}
+                    alt={lang === 'bn' ? selected.fullNameBn || selected.fullNameEn : selected.fullNameEn || selected.fullNameBn}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 rounded-full object-cover border-2 border-[#D95D24] bg-white shrink-0 mt-0.5"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-full bg-[#116530] border-2 border-[#D95D24] text-[#FFE2CC] font-display text-xl font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    {getInitials(selected.fullNameEn || selected.fullNameBn)}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 pb-2">
+                  <h2 className="font-display text-lg sm:text-xl font-bold leading-snug break-words text-white">
+                    {lang === 'bn'
+                      ? selected.fullNameBn || selected.fullNameEn
+                      : selected.fullNameEn || selected.fullNameBn}
+                  </h2>
+                  <div className="mt-1.5 flex flex-col items-start gap-1">
+                    {selected.memberCode && (
+                      <span className="inline-block text-xs font-bold tabular-nums px-2.5 py-0.5 rounded bg-[#F59E0B] text-[#0F294A]">
+                        {selected.memberCode}
+                      </span>
+                    )}
+                    {selected.nickname && (
+                      <p className="text-sm text-slate-200 leading-snug break-words">
+                        {t(lang, 'ডাকনাম:', 'Nickname:')} {selected.nickname}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {(() => {
+                const isOwnProfile = Boolean(currentUid && selected.ownerUid === currentUid);
+                const canAdminEdit =
+                  canManageMembers &&
+                  Boolean(onUpdateMemberByAdmin) &&
+                  (isRealSuperAdmin || selected.role !== 'super_admin');
+                if (!isOwnProfile && !canAdminEdit) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = selected;
+                      setSelected(null);
+                      if (isOwnProfile && !isSystemSuperAdmin && onEditOwnProfile) {
+                        onEditOwnProfile();
+                      } else if (isOwnProfile && !isSystemSuperAdmin) {
+                        onOpenProfile();
+                      } else if (canAdminEdit) {
+                        setEditingMember(target);
+                      }
+                    }}
+                    aria-label={t(lang, 'প্রোফাইল এডিট করুন', 'Edit Profile')}
+                    title={t(lang, 'প্রোফাইল এডিট করুন', 'Edit Profile')}
+                    className="absolute bottom-3.5 right-3.5 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/30 text-white flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                );
+              })()}
             </div>
 
             <div className="p-6 overflow-y-auto space-y-5 text-base">
@@ -489,13 +541,51 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 );
               })()}
 
+              {/* Member's Single Photo (displayed above Family Photo) */}
+              {getSafeAvatarSrc(selected.singlePhotoUrl) && (
+                <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                  <h3 className="text-sm font-semibold text-[#116530] flex items-center gap-1.5">
+                    <UserSquare2 className="w-4 h-4 text-[#116530]" />
+                    <span>{t(lang, 'একক ছবি', 'Single Photo')}</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFamilyLightbox({
+                        src: getSafeAvatarSrc(selected.singlePhotoUrl)!,
+                        title: `${
+                          lang === 'bn'
+                            ? selected.fullNameBn || selected.fullNameEn
+                            : selected.fullNameEn || selected.fullNameBn
+                        } — ${t(lang, 'একক ছবি', 'Single Photo')}`,
+                        memberId: selected.id,
+                        isFamily: false,
+                      })
+                    }
+                    className="group relative w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer block"
+                  >
+                    <img
+                      src={getSafeAvatarSrc(selected.singlePhotoUrl)!}
+                      alt={`${lang === 'bn' ? selected.fullNameBn || selected.fullNameEn : selected.fullNameEn || selected.fullNameBn} — ${t(lang, 'একক ছবি', 'Single Photo')}`}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="w-full max-h-80 object-cover object-top group-hover:scale-[1.02] transition-transform duration-300"
+                    />
+                    <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/65 text-white text-xs font-medium backdrop-blur-xs">
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      {t(lang, 'বড় করে দেখুন', 'Tap to enlarge')}
+                    </span>
+                  </button>
+                </div>
+              )}
+
               {/* Member's Family Photo with tap-to-enlarge lightbox & privacy protection */}
               {getSafeAvatarSrc(selected.familyPhotoUrl) && (
                 <div className="pt-4 border-t border-slate-200 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-[#116530] flex items-center gap-1.5">
                       <Users className="w-4 h-4 text-[#D95D24]" />
-                      <span>{t(lang, 'পরিবারের ছবি', 'Family Photo')}</span>
+                      <span>{t(lang, 'পারিবারিক ছবি', 'Family Photo')}</span>
                     </h3>
                     {!isAdmin && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-800">
@@ -514,8 +604,9 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                           lang === 'bn'
                             ? selected.fullNameBn || selected.fullNameEn
                             : selected.fullNameEn || selected.fullNameBn
-                        } — ${t(lang, 'পরিবারের ছবি', 'Family Photo')}`,
+                        } — ${t(lang, 'পারিবারিক ছবি', 'Family Photo')}`,
                         memberId: selected.id,
+                        isFamily: true,
                       })
                     }
                     className={`group relative w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer block ${
@@ -586,7 +677,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             >
               <span className="text-base font-semibold truncate">{familyLightbox.title}</span>
               <div className="flex items-center gap-2 shrink-0">
-                {isAdmin && (
+                {familyLightbox.isFamily && isAdmin && (
                   <button
                     type="button"
                     onClick={() =>
@@ -613,24 +704,24 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             </div>
             <div
               className={`relative flex items-center justify-center max-h-[82vh] max-w-full ${
-                !isAdmin ? 'select-none' : ''
+                familyLightbox.isFamily && !isAdmin ? 'select-none' : ''
               }`}
               onClick={(e) => e.stopPropagation()}
-              onContextMenu={!isAdmin ? (e) => e.preventDefault() : undefined}
+              onContextMenu={familyLightbox.isFamily && !isAdmin ? (e) => e.preventDefault() : undefined}
             >
               <img
                 src={familyLightbox.src}
                 alt={familyLightbox.title}
                 referrerPolicy="no-referrer"
-                draggable={isAdmin ? undefined : false}
-                onContextMenu={!isAdmin ? (e) => e.preventDefault() : undefined}
+                draggable={familyLightbox.isFamily && !isAdmin ? false : undefined}
+                onContextMenu={familyLightbox.isFamily && !isAdmin ? (e) => e.preventDefault() : undefined}
                 className={
-                  isAdmin
-                    ? 'max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl'
-                    : 'max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl select-none pointer-events-none [-webkit-touch-callout:none]'
+                  familyLightbox.isFamily && !isAdmin
+                    ? 'max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl select-none pointer-events-none [-webkit-touch-callout:none]'
+                    : 'max-h-[82vh] max-w-full rounded-xl object-contain shadow-2xl'
                 }
               />
-              {!isAdmin && (
+              {familyLightbox.isFamily && !isAdmin && (
                 <div
                   className="absolute inset-0 z-[1] bg-transparent select-none [-webkit-touch-callout:none]"
                   onContextMenu={(e) => e.preventDefault()}
@@ -638,7 +729,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 />
               )}
             </div>
-            {!isAdmin && (
+            {familyLightbox.isFamily && !isAdmin && (
               <p
                 className="mt-3 inline-flex items-center gap-1.5 text-xs text-white/80 text-center"
                 onClick={(e) => e.stopPropagation()}
@@ -656,6 +747,24 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
           </div>,
           document.body
         )}
+
+      {editingMember && onUpdateMemberByAdmin && (
+        <MemberFormModal
+          lang={lang}
+          mode="edit"
+          member={editingMember}
+          professions={professions}
+          customFields={customFields}
+          hiddenBuiltInFields={hiddenBuiltInFields}
+          optionalFieldOrder={optionalFieldOrder}
+          builtInFieldLabels={builtInFieldLabels}
+          onClose={() => setEditingMember(null)}
+          onSave={async (data) => {
+            await onUpdateMemberByAdmin(editingMember.id, data);
+            setEditingMember(null);
+          }}
+        />
+      )}
     </div>
   );
 };
