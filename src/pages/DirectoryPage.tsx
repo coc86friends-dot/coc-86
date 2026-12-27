@@ -738,8 +738,8 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 <span>
                   {t(
                     lang,
-                    'গোপনীয়তা সুরক্ষা: এই পারিবারিক ছবি ডাউনলোড বা শেয়ার করা যাবে না।',
-                    'Privacy Protection: This family photo cannot be downloaded or shared.'
+                    'গোপনীয়তা সুরক্ষা: কোনো পারিবারিক ছবি সাধারণ সদস্যদের ডাউনলোড, সেভ বা শেয়ার করার অপশন নেই, তাই নিশ্চিন্তে আপলোড করতে পারেন।',
+                    'Privacy Protection: Regular members have no option to download, save, or share any family photo, so you can upload with peace of mind.'
                   )}
                 </span>
               </p>

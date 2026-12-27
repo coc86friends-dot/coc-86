@@ -180,8 +180,8 @@ export const FriendsFamilyPhotosPage: React.FC<FriendsFamilyPhotosPageProps> = (
         <p className="leading-snug">
           {t(
             lang,
-            'গোপনীয়তা সুরক্ষা: পাতার কোনো পারিবারিক ছবি সাধারণ সদস্যরা ডাউনলোড, সেভ বা শেয়ার করতে পারবেন না।',
-            'Privacy Protection: Regular members cannot download, save, or share any family photos on this page.'
+            'গোপনীয়তা সুরক্ষা: কোনো পারিবারিক ছবি সাধারণ সদস্যদের ডাউনলোড, সেভ বা শেয়ার করার অপশন নেই, তাই নিশ্চিন্তে আপলোড করতে পারেন।',
+            'Privacy Protection: Regular members have no option to download, save, or share any family photo, so you can upload with peace of mind.'
           )}
         </p>
       </div>
@@ -441,8 +441,8 @@ export const FriendsFamilyPhotosPage: React.FC<FriendsFamilyPhotosPageProps> = (
                 <span>
                   {t(
                     lang,
-                    'গোপনীয়তা সুরক্ষা: এই পারিবারিক ছবি ডাউনলোড বা শেয়ার করা যাবে না।',
-                    'Privacy Protection: This family photo cannot be downloaded or shared.'
+                    'গোপনীয়তা সুরক্ষা: কোনো পারিবারিক ছবি সাধারণ সদস্যদের ডাউনলোড, সেভ বা শেয়ার করার অপশন নেই, তাই নিশ্চিন্তে আপলোড করতে পারেন।',
+                    'Privacy Protection: Regular members have no option to download, save, or share any family photo, so you can upload with peace of mind.'
                   )}
                 </span>
               </p>
