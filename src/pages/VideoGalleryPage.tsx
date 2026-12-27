@@ -365,29 +365,12 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
           const showThumbImage = Boolean(thumbSrc && !failedThumbs[thumbKey]);
           const canManage = isAdmin || (Boolean(currentUid) && video.authorUid === currentUid);
 
-          const ytId =
-            extractYouTubeVideoId(video.driveUrl) ||
-            extractYouTubeVideoId(video.embedUrl || '');
-          const driveId = !ytId
-            ? extractGoogleDriveFileId(video.driveUrl) ||
-              extractGoogleDriveFileId(video.embedUrl || '')
-            : null;
-          const isYouTube = Boolean(ytId);
-          const isDrive =
-            !isYouTube &&
-            (Boolean(driveId) ||
-              video.driveUrl.includes('drive.google.com') ||
-              (video.embedUrl || '').includes('drive.google.com'));
           const rawCustomDrive = (video.externalDriveUrl || '').trim();
           const customDriveId = rawCustomDrive ? extractGoogleDriveFileId(rawCustomDrive) : null;
           const driveHref = rawCustomDrive
             ? customDriveId
-              ? `https://drive.google.com/file/d/${customDriveId}/preview`
+              ? `https://drive.google.com/file/d/${customDriveId}/view`
               : rawCustomDrive
-            : isDrive
-            ? driveId
-              ? `https://drive.google.com/file/d/${driveId}/preview`
-              : video.driveUrl
             : null;
           const showDriveButton = Boolean(driveHref);
 
@@ -454,12 +437,12 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
               </div>
 
               <div className="px-5 sm:px-6 pb-5 sm:pb-6 flex items-center justify-between gap-2.5">
-                <div className={`flex flex-wrap items-center gap-2 ${!showDriveButton && !canManage ? 'flex-1' : ''}`}>
+                <div className={`flex flex-wrap items-center gap-2 ${showDriveButton ? '' : 'flex-1'}`}>
                   <button
                     type="button"
                     onClick={() => setActiveVideo(video)}
                     className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                      !showDriveButton && !canManage ? 'w-full' : ''
+                      showDriveButton ? '' : 'w-full'
                     }`}
                   >
                     <Film className="w-4 h-4 shrink-0" />
@@ -470,7 +453,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                       href={driveHref}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium transition-colors whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-medium transition-colors whitespace-nowrap"
                     >
                       <ExternalLink className="w-4 h-4 shrink-0" />
                       <span>{t(lang, 'Drive-এ দেখুন', 'View on Drive')}</span>
@@ -557,7 +540,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                   const primaryStream = `https://drive.usercontent.google.com/download?id=${modalDriveId}&export=download&confirm=t`;
                   const secondaryStream = `https://drive.google.com/uc?export=download&id=${modalDriveId}`;
                   return (
-                    <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-black shrink-0 flex items-center justify-center">
+                    <div className="w-full aspect-video min-h-[260px] sm:min-h-[430px] bg-black shrink-0 flex items-center justify-center">
                       <video
                         key={`drive-native-${modalDriveId}`}
                         controls
@@ -585,7 +568,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
 
                 if (fallbackIframeUrl) {
                   return (
-                    <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-black shrink-0">
+                    <div className="w-full aspect-video min-h-[260px] sm:min-h-[430px] bg-black shrink-0">
                       <iframe
                         src={fallbackIframeUrl}
                         title={activeVideo.titleEn || activeVideo.titleBn}
@@ -599,7 +582,7 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
 
                 return null;
               })() || (
-                <div className="w-full aspect-video min-h-[250px] sm:min-h-[430px] bg-slate-900 text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
+                <div className="w-full aspect-video min-h-[260px] sm:min-h-[430px] bg-slate-900 text-white flex flex-col items-center justify-center p-6 text-center space-y-4">
                   <Film className="w-12 h-12 text-[#F4A261]" />
                   <p className="text-sm sm:text-base text-slate-200 max-w-md">
                     {t(
@@ -761,8 +744,8 @@ export const VideoGalleryPage: React.FC<VideoGalleryPageProps> = ({
                     <p className="text-[11px] text-slate-500 mt-1">
                       {t(
                         lang,
-                        'ফাঁকা না থাকলে কার্ডে "Drive-এ দেখুন" বাটন দেখানো হবে (YouTube ভিডিওতে ফাঁকা রাখলে বাটনটি লুকানো থাকবে)।',
-                        'When filled (or if the primary link is Google Drive), cards display the "View on Drive" button. Leave blank for YouTube-only videos to hide the button.'
+                        'শুধুমাত্র এই ঘরটি পূরণ করলেই কার্ডে "Drive-এ দেখুন" বাটনটি দেখাবে। ফাঁকা রাখলে কখনোই দেখাবে না।',
+                        'The "View on Drive" button appears on the card only when this field contains a link. Leave blank to hide it.'
                       )}
                     </p>
                   </div>
