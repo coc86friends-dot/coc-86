@@ -18,6 +18,7 @@ import {
   ProfessionOption,
 } from '../types';
 import { BLOOD_GROUPS, PROFESSION_OPTIONS, t } from '../utils/translations';
+import { UserGuideModal } from './UserGuideModal';
 
 export interface EmailRegisterPayload
   extends Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role'> {
@@ -73,6 +74,7 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [regSuccess, setRegSuccess] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -371,6 +373,17 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
               </svg>
               <span>{t(lang, 'Google দিয়ে সাইন ইন', 'Sign in with Google')}</span>
             </button>
+
+            <div className="pt-1 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setGuideOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium text-[#1E3A8A] bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer"
+              >
+                <span aria-hidden="true">📖</span>
+                <span>{t(lang, 'নির্দেশিকা', 'User Guide')}</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -673,7 +686,27 @@ export const AuthPortalCard: React.FC<AuthPortalCardProps> = ({
             </form>
           )
         )}
+
+        {(tab !== 'login' || forgotMode) && (
+          <div className="mt-5 pt-4 border-t border-slate-100 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium text-[#1E3A8A] bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer"
+            >
+              <span aria-hidden="true">📖</span>
+              <span>{t(lang, 'নির্দেশিকা', 'User Guide')}</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      <UserGuideModal
+        open={guideOpen}
+        lang={lang}
+        initialTab="register"
+        onClose={() => setGuideOpen(false)}
+      />
     </section>
   );
 };
