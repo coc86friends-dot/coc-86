@@ -378,64 +378,7 @@ export const INITIAL_MEMBERS: MemberProfile[] = [
   },
 ];
 
-export const INITIAL_DEPARTED: DepartedFriend[] = [
-  {
-    id: 'dep-1',
-    fullNameEn: 'Late Tareq Mahmud',
-    fullNameBn: 'মরহুম তারেক মাহমুদ',
-    nickname: 'Tareq',
-    passedYear: '2018',
-    section: 'Section A',
-    lastLocation: 'Chattogram, Bangladesh',
-    tributeEn:
-      'Beloved captain of our school cricket team and a gentle soul whose laughter filled the veranda every morning. Forever remembered in our prayers.',
-    tributeBn:
-      'আমাদের স্কুল ক্রিকেট দলের প্রিয় অধিনায়ক এবং প্রাণবন্ত হাসির এক নিপাট ভদ্র মানুষ। প্রতিদিন সকালের বারান্দা তাঁর হাসিতে ভরে থাকত। দোয়ায় চিরস্মরণীয়।',
-    authorUid: 'seed-admin',
-  },
-  {
-    id: 'dep-2',
-    fullNameEn: 'Late Prof. Nizam Uddin Ahmed',
-    fullNameBn: 'মরহুম অধ্যাপক নিজাম উদ্দিন আহমেদ',
-    nickname: 'Nizam',
-    passedYear: '2021',
-    section: 'Section B',
-    lastLocation: 'Dhaka, Bangladesh',
-    tributeEn:
-      'An extraordinary mathematics scholar who generously coached friends before board exams and later mentored thousands of university students.',
-    tributeBn:
-      'অসাধারণ মেধাবী গণিতবিদ, যিনি বোর্ড পরীক্ষার আগে বন্ধুদের নিঃস্বার্থভাবে পড়াতেন এবং পরবর্তীতে হাজারো বিশ্ববিদ্যালয় শিক্ষার্থীর পথপ্রদর্শক ছিলেন।',
-    authorUid: 'seed-admin',
-  },
-  {
-    id: 'dep-3',
-    fullNameEn: 'Late Ariful Haque Chowdhury',
-    fullNameBn: 'মরহুম আরিফুল হক চৌধুরী',
-    nickname: 'Arif',
-    passedYear: '2020',
-    section: 'Section C',
-    lastLocation: 'New York, USA',
-    tributeEn:
-      'One of the earliest champions of bringing our overseas classmates together. His warmth and generosity will never fade from our hearts.',
-    tributeBn:
-      'প্রবাসে থাকা বন্ধুদের একত্রিত করার অন্যতম প্রথম উদ্যোক্তা। তাঁর উদারতা, স্নেহ আর বন্ধুত্ব আমাদের হৃদয়ে চিরদিন অম্লান থাকবে।',
-    authorUid: 'seed-admin',
-  },
-  {
-    id: 'dep-4',
-    fullNameEn: 'Late Subrata Dey',
-    fullNameBn: 'প্রয়াত সুব্রত দে',
-    nickname: 'Bappa',
-    passedYear: '2023',
-    section: 'Section A',
-    lastLocation: 'Chattogram, Bangladesh',
-    tributeEn:
-      'A gifted vocalist and loyal friend who turned every school picnic and reunion evening into an unforgettable musical memory.',
-    tributeBn:
-      'গুণী কণ্ঠশিল্পী ও নিবেদিতপ্রাণ বন্ধু, যাঁর গানে স্কুলের প্রতিটি পিকনিক ও পুনর্মিলনী সন্ধ্যা অবিস্মরণীয় হয়ে উঠত। তাঁর আত্মার শান্তি কামনা করি।',
-    authorUid: 'seed-admin',
-  },
-];
+export const INITIAL_DEPARTED: DepartedFriend[] = [];
 
 export const INITIAL_PHOTO_ALBUMS: PhotoAlbum[] = [
   {

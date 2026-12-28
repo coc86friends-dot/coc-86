@@ -5,7 +5,6 @@ import {
   ShieldCheck,
   Trash2,
   Plus,
-  Database,
   Bell,
   Users,
   Settings,
@@ -93,7 +92,6 @@ interface AdminPageProps {
   ) => Promise<void>;
   onDeleteNotice: (id: string) => Promise<void>;
   onSaveConfig: (config: SiteConfig) => Promise<void>;
-  onSeedToFirestore?: () => Promise<void>;
   focusPendingToken?: number;
   focusNoticesToken?: number;
   focusAdminNotificationsToken?: number;
@@ -127,7 +125,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onUpdateNotice,
   onDeleteNotice,
   onSaveConfig,
-  onSeedToFirestore,
   focusPendingToken = 0,
   focusNoticesToken = 0,
   focusAdminNotificationsToken = 0,
@@ -1985,40 +1982,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               {t(lang, 'সেটিংস সংরক্ষণ করুন', 'Save Settings')}
             </button>
           </form>
-
-          {isRealSuperAdmin && onSeedToFirestore && (
-            <div className="bg-[#FFF4ED] border border-[#FDBA8C] rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h3 className="font-semibold text-[#7A1C24] flex items-center gap-2">
-                  <Database className="w-5 h-5" />
-                  {t(lang, 'নমুনা তথ্য ক্লাউডে সংরক্ষণ করুন', 'Seed Sample Archive to Cloud Database')}
-                </h3>
-                <p className="text-sm text-[#7A1C24]/80 mt-1">
-                  {t(
-                    lang,
-                    'প্রথমবার ফায়ারবেস ডাটাবেস চালুর সময় প্রাথমিক ইতিহাস, নোটিশ, গ্যালারি ও নমুনা তথ্য এক ক্লিকে সংরক্ষণ করুন।',
-                    'One-time action to write the initial COC 86 history, notices, tributes, albums, and creative works to Firestore.'
-                  )}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await onSeedToFirestore();
-                  setStatusMsg(
-                    t(
-                      lang,
-                      'নমুনা তথ্য ক্লাউডে সফলভাবে সংরক্ষিত হয়েছে।',
-                      'Initial archive seeded to Firestore.'
-                    )
-                  );
-                }}
-                className="px-5 py-2.5 rounded-lg bg-[#D95D24] hover:bg-[#B84919] text-white text-sm font-semibold shrink-0 cursor-pointer"
-              >
-                {t(lang, 'ক্লাউডে সংরক্ষণ করুন', 'Seed Archive')}
-              </button>
-            </div>
-          )}
         </div>
       )}
 

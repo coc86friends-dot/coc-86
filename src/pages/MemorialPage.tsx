@@ -114,53 +114,68 @@ export const MemorialPage: React.FC<MemorialPageProps> = ({
       </section>
 
       {/* Tribute Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {friends.map((friend) => (
-          <article
-            key={friend.id}
-            className="bg-white border border-slate-200 rounded-2xl p-7 flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-medium text-[#7A1C24] tabular-nums">
-                    {t(lang, 'পরলোকগমন: ', 'Passed Away: ')}
-                    {friend.passedYear}
-                    {friend.section ? ` · ${friend.section}` : ''}
-                  </p>
-                  <h2 className="mt-1 font-display text-2xl font-semibold text-[#0F172A]">
-                    {lang === 'bn' ? friend.fullNameBn : friend.fullNameEn}
-                  </h2>
-                  <p className="text-sm text-slate-500">
-                    {lang === 'bn' ? friend.fullNameEn : friend.fullNameBn}
-                    {friend.nickname ? ` (${friend.nickname})` : ''}
-                  </p>
-                </div>
-                {isAdmin && (
-                  <button
-                    onClick={() => onDeleteFriend(friend.id)}
-                    aria-label="Delete tribute"
-                    className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-
-              <p className="mt-5 text-base text-slate-700 leading-[1.8] italic border-t border-slate-100 pt-4">
-                “{t(lang, friend.tributeBn, friend.tributeEn)}”
-              </p>
-            </div>
-
-            {friend.lastLocation && (
-              <div className="mt-5 flex items-center gap-1.5 text-sm text-slate-500">
-                <MapPin className="w-4 h-4 shrink-0" />
-                <span>{friend.lastLocation}</span>
-              </div>
+      {friends.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 sm:p-12 text-center">
+          <p className="font-display text-lg sm:text-xl font-semibold text-slate-700">
+            {t(lang, 'এখনো কোনো তথ্য যুক্ত করা হয়নি', 'No memorial tributes have been added yet.')}
+          </p>
+          <p className="mt-2 text-sm text-slate-500">
+            {t(
+              lang,
+              'অ্যাডমিন নতুন স্মরণিকা যুক্ত করলে তা এখানে দেখা যাবে।',
+              'Memorial tributes added by an admin will appear here.'
             )}
-          </article>
-        ))}
-      </div>
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {friends.map((friend) => (
+            <article
+              key={friend.id}
+              className="bg-white border border-slate-200 rounded-2xl p-7 flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-medium text-[#7A1C24] tabular-nums">
+                      {t(lang, 'পরলোকগমন: ', 'Passed Away: ')}
+                      {friend.passedYear}
+                      {friend.section ? ` · ${friend.section}` : ''}
+                    </p>
+                    <h2 className="mt-1 font-display text-2xl font-semibold text-[#0F172A]">
+                      {lang === 'bn' ? friend.fullNameBn : friend.fullNameEn}
+                    </h2>
+                    <p className="text-sm text-slate-500">
+                      {lang === 'bn' ? friend.fullNameEn : friend.fullNameBn}
+                      {friend.nickname ? ` (${friend.nickname})` : ''}
+                    </p>
+                  </div>
+                  {isAdmin && (
+                    <button
+                      onClick={() => onDeleteFriend(friend.id)}
+                      aria-label="Delete tribute"
+                      className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <p className="mt-5 text-base text-slate-700 leading-[1.8] italic border-t border-slate-100 pt-4">
+                  “{t(lang, friend.tributeBn, friend.tributeEn)}”
+                </p>
+              </div>
+
+              {friend.lastLocation && (
+                <div className="mt-5 flex items-center gap-1.5 text-sm text-slate-500">
+                  <MapPin className="w-4 h-4 shrink-0" />
+                  <span>{friend.lastLocation}</span>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
 
       {/* Add Memorial Modal */}
       {showAdd && (

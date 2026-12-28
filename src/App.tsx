@@ -67,7 +67,6 @@ import {
 } from './utils/adminPermissions';
 import {
   INITIAL_CREATIVE_WORKS,
-  INITIAL_DEPARTED,
   INITIAL_NOTICES,
   INITIAL_PHOTO_ALBUMS,
   INITIAL_SITE_CONFIG,
@@ -230,9 +229,7 @@ function MainApp() {
   const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>([]);
   const [publicApprovedCount, setPublicApprovedCount] = useState<number>(0);
   const [formConfig, setFormConfig] = useState<FormConfig>(DEFAULT_FORM_CONFIG);
-  const [departedFriends, setDepartedFriends] = useState<DepartedFriend[]>(() =>
-    readLocal('departedFriends', INITIAL_DEPARTED)
-  );
+  const [departedFriends, setDepartedFriends] = useState<DepartedFriend[]>([]);
   const [photoAlbums, setPhotoAlbums] = useState<PhotoAlbum[]>(() =>
     readLocal('photoAlbums', INITIAL_PHOTO_ALBUMS)
   );
@@ -505,13 +502,16 @@ function MainApp() {
       const fetchDep = (async () => {
         try {
           const depSnap = await getDocs(query(collection(db, 'departedFriends'), limit(50)));
-          if (active && !depSnap.empty) {
-            setDepartedFriends(
-              depSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DepartedFriend, 'id'>) }))
-            );
+          if (active) {
+            const list = depSnap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<DepartedFriend, 'id'>),
+            }));
+            setDepartedFriends(list);
+            writeLocal({ departedFriends: list });
           }
         } catch {
-          // Keep seeded local data silently on cold start or unseeded rules
+          // Leave empty state on cold start or fetch error
         }
       })();
       try {
@@ -3141,45 +3141,6 @@ function MainApp() {
     }
   };
 
-  // One-time Super Admin cloud seeding
-  const handleSeedToFirestore = async () => {
-    if (!user || !realIsSuperAdmin) return;
-    await setDoc(doc(db, 'siteConfig', 'main'), {
-      ...siteConfig,
-      updatedBy: user.uid,
-      updatedAt: serverTimestamp(),
-    });
-    for (const n of INITIAL_NOTICES.slice(0, 4)) {
-      await setDoc(doc(db, 'notices', n.id), {
-        titleEn: n.titleEn,
-        titleBn: n.titleBn,
-        bodyEn: n.bodyEn,
-        bodyBn: n.bodyBn,
-        category: n.category,
-        dateLabel: n.dateLabel,
-        pinned: n.pinned,
-        authorUid: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const d of INITIAL_DEPARTED.slice(0, 4)) {
-      await setDoc(doc(db, 'departedFriends', d.id), {
-        fullNameEn: d.fullNameEn,
-        fullNameBn: d.fullNameBn,
-        nickname: d.nickname || '',
-        passedYear: d.passedYear,
-        section: d.section || '',
-        lastLocation: d.lastLocation || '',
-        tributeEn: d.tributeEn,
-        tributeBn: d.tributeBn,
-        authorUid: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  };
-
   // Sidebar utility actions
   const handleInstallClick = async () => {
     if (isInstalled) {
@@ -3761,7 +3722,6 @@ function MainApp() {
               onUpdateNotice={handleUpdateNotice}
               onDeleteNotice={handleDeleteNotice}
               onSaveConfig={handleSaveConfig}
-              onSeedToFirestore={handleSeedToFirestore}
               focusPendingToken={focusPendingToken}
               focusNoticesToken={focusNoticesToken}
               focusAdminNotificationsToken={focusAdminNotificationsToken}
