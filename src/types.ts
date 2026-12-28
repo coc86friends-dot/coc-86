@@ -56,6 +56,7 @@ export interface CustomProfileField {
 
 export type BuiltInOptionalFieldKey =
   | 'designation'
+  | 'chambers'
   | 'spouseName'
   | 'sonName'
   | 'daughterName';

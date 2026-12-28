@@ -91,6 +91,8 @@ interface ChambersEditorProps {
   chambers: MemberChamber[];
   cacheRef: TranslatePromiseCache;
   onChange: React.Dispatch<React.SetStateAction<MemberChamber[]>>;
+  labelBn?: string;
+  labelEn?: string;
 }
 
 export const ChambersEditor: React.FC<ChambersEditorProps> = ({
@@ -99,6 +101,8 @@ export const ChambersEditor: React.FC<ChambersEditorProps> = ({
   chambers,
   cacheRef,
   onChange,
+  labelBn = 'চেম্বার / অফিসের ঠিকানা',
+  labelEn = 'Chamber / Office Locations',
 }) => {
   const highlighted = isHighlightedChamberProfession(profession);
 
@@ -162,11 +166,7 @@ export const ChambersEditor: React.FC<ChambersEditorProps> = ({
           <h3 className="text-sm sm:text-base font-semibold text-[#116530] flex items-center gap-2">
             <Building2 className="w-4 h-4 shrink-0" />
             <span>
-              {t(
-                lang,
-                'চেম্বার / অফিসের ঠিকানা (ঐচ্ছিক)',
-                'Chamber / Office Locations (Optional)'
-              )}
+              {t(lang, `${labelBn} (ঐচ্ছিক)`, `${labelEn} (Optional)`)}
             </span>
           </h3>
           <p className="text-xs text-slate-600 mt-1">
@@ -372,11 +372,17 @@ export const ChambersEditor: React.FC<ChambersEditorProps> = ({
 interface ChambersDisplayListProps {
   lang: Language;
   chambers?: MemberChamber[];
+  labelBn?: string;
+  labelEn?: string;
+  embedded?: boolean;
 }
 
 export const ChambersDisplayList: React.FC<ChambersDisplayListProps> = ({
   lang,
   chambers,
+  labelBn = 'চেম্বার / অফিসের ঠিকানা',
+  labelEn = 'Chamber / Office Locations',
+  embedded = false,
 }) => {
   const valid = normalizeChambers(chambers).filter(
     (c) =>
@@ -388,12 +394,10 @@ export const ChambersDisplayList: React.FC<ChambersDisplayListProps> = ({
   if (valid.length === 0) return null;
 
   return (
-    <div className="pt-4 border-t border-slate-200 space-y-3">
-      <h3 className="text-sm font-semibold text-[#116530] flex items-center gap-1.5">
-        <Building2 className="w-4 h-4 text-[#116530]" />
-        <span>
-          {t(lang, 'চেম্বার / অফিসের ঠিকানা', 'Chamber / Office Locations')}
-        </span>
+    <div className={embedded ? 'space-y-2.5' : 'pt-4 border-t border-slate-200 space-y-3'}>
+      <h3 className={embedded ? 'text-slate-500 text-sm flex items-center gap-1.5' : 'text-sm font-semibold text-[#116530] flex items-center gap-1.5'}>
+        <Building2 className={embedded ? 'w-3.5 h-3.5 text-[#116530]' : 'w-4 h-4 text-[#116530]'} />
+        <span>{t(lang, labelBn, labelEn)}</span>
       </h3>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {valid.map((chamber, idx) => {

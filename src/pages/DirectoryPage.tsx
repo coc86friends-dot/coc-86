@@ -19,7 +19,7 @@ import {
   UserSquare2,
 } from 'lucide-react';
 import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
-import { ChambersDisplayList } from '../components/ChambersEditor';
+import { ChambersDisplayList, normalizeChambers } from '../components/ChambersEditor';
 import { downloadImageFile } from '../utils/downloadHelper';
 import {
   BuiltInOptionalFieldKey,
@@ -485,12 +485,23 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 );
                 const filledEntries = orderedFields
                   .map((field) => {
+                    if (field.isBuiltIn && field.builtInKey === 'chambers') {
+                      const hasChambers = normalizeChambers(selected.chambers).some(
+                        (c) =>
+                          c.nameBn.trim() ||
+                          c.nameEn.trim() ||
+                          c.addressBn.trim() ||
+                          c.addressEn.trim()
+                      );
+                      return { field, value: '', isChambers: true, hasChambers };
+                    }
                     let value = '';
-                    if (field.isBuiltIn && field.builtInKey) {
-                      const bn = selected[field.builtInKey];
+                    if (field.isBuiltIn && field.builtInKey && field.builtInKey !== 'chambers') {
+                      const textKey = field.builtInKey;
+                      const bn = selected[textKey];
                       const en =
                         selected[
-                          `${field.builtInKey}En` as
+                          `${textKey}En` as
                             | 'designationEn'
                             | 'spouseNameEn'
                             | 'sonNameEn'
@@ -504,9 +515,9 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                         selected.customFieldsEn?.[field.id]
                       );
                     }
-                    return { field, value };
+                    return { field, value, isChambers: false, hasChambers: false };
                   })
-                  .filter((item) => item.value.length > 0);
+                  .filter((item) => (item.isChambers ? item.hasChambers : item.value.length > 0));
                 if (filledEntries.length === 0) return null;
                 return (
                   <div className="pt-4 border-t border-slate-200">
@@ -518,31 +529,41 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                       )}
                     </h3>
                     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                      {filledEntries.map(({ field, value }) => (
-                        <div
-                          key={field.id}
-                          className={
-                            field.builtInKey === 'designation' ||
-                            field.type === 'textarea' ||
-                            value.includes('\n')
-                              ? 'sm:col-span-2'
-                              : undefined
-                          }
-                        >
-                          <dt className="text-slate-500">
-                            {t(lang, field.labelBn, field.labelEn)}
-                          </dt>
-                          <dd className="font-medium text-slate-900 mt-0.5 whitespace-pre-line break-words">
-                            {value}
-                          </dd>
-                        </div>
-                      ))}
+                      {filledEntries.map(({ field, value, isChambers }) =>
+                        isChambers ? (
+                          <div key={field.id} className="sm:col-span-2">
+                            <ChambersDisplayList
+                              lang={lang}
+                              chambers={selected.chambers}
+                              labelBn={field.labelBn}
+                              labelEn={field.labelEn}
+                              embedded
+                            />
+                          </div>
+                        ) : (
+                          <div
+                            key={field.id}
+                            className={
+                              field.builtInKey === 'designation' ||
+                              field.type === 'textarea' ||
+                              value.includes('\n')
+                                ? 'sm:col-span-2'
+                                : undefined
+                            }
+                          >
+                            <dt className="text-slate-500">
+                              {t(lang, field.labelBn, field.labelEn)}
+                            </dt>
+                            <dd className="font-medium text-slate-900 mt-0.5 whitespace-pre-line break-words">
+                              {value}
+                            </dd>
+                          </div>
+                        )
+                      )}
                     </dl>
                   </div>
                 );
               })()}
-
-              <ChambersDisplayList lang={lang} chambers={selected.chambers} />
 
               {/* Member's Single Photo (displayed above Family Photo) */}
               {getSafeAvatarSrc(selected.singlePhotoUrl) && (

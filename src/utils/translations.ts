@@ -24,6 +24,12 @@ export const BUILT_IN_OPTIONAL_FIELDS: {
     fullWidth: true,
   },
   {
+    key: 'chambers',
+    labelBn: 'চেম্বার / অফিসের ঠিকানা',
+    labelEn: 'Chamber / Office Locations',
+    fullWidth: true,
+  },
+  {
     key: 'spouseName',
     labelBn: 'স্ত্রীর নাম',
     labelEn: "Spouse's Name",
@@ -111,6 +117,18 @@ export function getOrderedOptionalFields(
       ordered.push(match);
       byId.delete(id);
     }
+  }
+  // If 'chambers' is active and wasn't part of a previously saved order,
+  // place it by default right after 'designation' (before custom/other fields).
+  const remainingChambers = byId.get('chambers');
+  if (remainingChambers && optionalFieldOrder.length > 0 && !optionalFieldOrder.includes('chambers')) {
+    const desigIdx = ordered.findIndex((item) => item.id === 'designation');
+    if (desigIdx >= 0) {
+      ordered.splice(desigIdx + 1, 0, remainingChambers);
+    } else {
+      ordered.unshift(remainingChambers);
+    }
+    byId.delete('chambers');
   }
   for (const remaining of byId.values()) {
     ordered.push(remaining);

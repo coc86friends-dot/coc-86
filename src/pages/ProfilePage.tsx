@@ -51,7 +51,6 @@ import {
 import { PersonalFamilyPhotoFields } from '../components/PersonalFamilyPhotoFields';
 import {
   ChambersDisplayList,
-  ChambersEditor,
   normalizeChambers,
   resolveChambersBeforeSave,
 } from '../components/ChambersEditor';
@@ -147,6 +146,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     val: string,
     onlyIfEmpty?: boolean
   ) => {
+    if (key === 'chambers') return;
     const fieldProp =
       langKey === 'bn'
         ? key
@@ -581,17 +581,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               cacheRef={translateCacheRef}
               onChangeBuiltIn={handleChangeBuiltIn}
               onChangeCustom={handleChangeCustom}
+              profession={profession}
+              chambers={chambers}
+              onChangeChambers={setChambers}
               inputClassName="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#116530]"
             />
           </div>
-
-          <ChambersEditor
-            lang={lang}
-            profession={profession}
-            chambers={chambers}
-            cacheRef={translateCacheRef}
-            onChange={setChambers}
-          />
 
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
             <button
@@ -752,12 +747,23 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 );
                 const filledEntries = orderedFields
                   .map((field) => {
+                    if (field.isBuiltIn && field.builtInKey === 'chambers') {
+                      const hasChambers = normalizeChambers(profile.chambers).some(
+                        (c) =>
+                          c.nameBn.trim() ||
+                          c.nameEn.trim() ||
+                          c.addressBn.trim() ||
+                          c.addressEn.trim()
+                      );
+                      return { field, value: '', isChambers: true, hasChambers };
+                    }
                     let value = '';
-                    if (field.isBuiltIn && field.builtInKey) {
-                      const bn = profile[field.builtInKey];
+                    if (field.isBuiltIn && field.builtInKey && field.builtInKey !== 'chambers') {
+                      const textKey = field.builtInKey;
+                      const bn = profile[textKey];
                       const en =
                         profile[
-                          `${field.builtInKey}En` as
+                          `${textKey}En` as
                             | 'designationEn'
                             | 'spouseNameEn'
                             | 'sonNameEn'
@@ -771,31 +777,43 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                         profile.customFieldsEn?.[field.id]
                       );
                     }
-                    return { field, value };
+                    return { field, value, isChambers: false, hasChambers: false };
                   })
-                  .filter((item) => item.value.length > 0);
+                  .filter((item) => (item.isChambers ? item.hasChambers : item.value.length > 0));
 
                 return filledEntries.length > 0 ? (
                   <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 text-sm">
-                    {filledEntries.map(({ field, value }) => (
-                      <div
-                        key={field.id}
-                        className={
-                          field.builtInKey === 'designation' ||
-                          field.type === 'textarea' ||
-                          value.includes('\n')
-                            ? 'sm:col-span-2 lg:col-span-3'
-                            : undefined
-                        }
-                      >
-                        <dt className="text-slate-500">
-                          {t(lang, field.labelBn, field.labelEn)}
-                        </dt>
-                        <dd className="mt-0.5 text-base font-medium text-slate-900 whitespace-pre-line break-words">
-                          {value}
-                        </dd>
-                      </div>
-                    ))}
+                    {filledEntries.map(({ field, value, isChambers }) =>
+                      isChambers ? (
+                        <div key={field.id} className="sm:col-span-2 lg:col-span-3">
+                          <ChambersDisplayList
+                            lang={lang}
+                            chambers={profile.chambers}
+                            labelBn={field.labelBn}
+                            labelEn={field.labelEn}
+                            embedded
+                          />
+                        </div>
+                      ) : (
+                        <div
+                          key={field.id}
+                          className={
+                            field.builtInKey === 'designation' ||
+                            field.type === 'textarea' ||
+                            value.includes('\n')
+                              ? 'sm:col-span-2 lg:col-span-3'
+                              : undefined
+                          }
+                        >
+                          <dt className="text-slate-500">
+                            {t(lang, field.labelBn, field.labelEn)}
+                          </dt>
+                          <dd className="mt-0.5 text-base font-medium text-slate-900 whitespace-pre-line break-words">
+                            {value}
+                          </dd>
+                        </div>
+                      )
+                    )}
                   </dl>
                 ) : (
                   <p className="text-sm text-slate-500">
@@ -808,8 +826,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 );
               })()}
             </div>
-
-            <ChambersDisplayList lang={lang} chambers={profile.chambers} />
 
             {/* Uploaded My Single Photo & Family Photo Preview Cards */}
             {(getSafeAvatarSrc(profile.singlePhotoUrl) || getSafeAvatarSrc(profile.familyPhotoUrl)) && (

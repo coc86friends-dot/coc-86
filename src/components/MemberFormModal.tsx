@@ -23,7 +23,6 @@ import {
 } from './OptionalFieldsSection';
 import { PersonalFamilyPhotoFields } from './PersonalFamilyPhotoFields';
 import {
-  ChambersEditor,
   normalizeChambers,
   resolveChambersBeforeSave,
 } from './ChambersEditor';
@@ -109,6 +108,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     val: string,
     onlyIfEmpty?: boolean
   ) => {
+    if (key === 'chambers') return;
     const fieldProp =
       langKey === 'bn'
         ? key
@@ -528,7 +528,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             </div>
           </div>
 
-          {/* Optional Details (Built-in & Custom Paired Bengali/English Inputs) */}
+          {/* Optional Details (Built-in including Chambers & Custom Paired Bengali/English Inputs) */}
           <OptionalFieldsSection
             lang={lang}
             hiddenBuiltInFields={hiddenBuiltInFields}
@@ -539,15 +539,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             cacheRef={translateCacheRef}
             onChangeBuiltIn={handleChangeBuiltIn}
             onChangeCustom={handleChangeCustom}
-          />
-
-          {/* Dynamic Repeatable Chambers / Office Locations */}
-          <ChambersEditor
-            lang={lang}
             profession={profession}
             chambers={chambers}
-            cacheRef={translateCacheRef}
-            onChange={setChambers}
+            onChangeChambers={setChambers}
           />
 
           {/* Footer Buttons */}

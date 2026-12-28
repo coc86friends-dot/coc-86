@@ -3,6 +3,7 @@ import {
   BuiltInOptionalFieldKey,
   CustomProfileField,
   Language,
+  MemberChamber,
 } from '../types';
 import {
   BUILT_IN_OPTIONAL_FIELDS,
@@ -11,6 +12,9 @@ import {
   t,
 } from '../utils/translations';
 import { BilingualOptionalField } from './BilingualOptionalField';
+import { ChambersEditor } from './ChambersEditor';
+
+type TextBuiltInOptionalFieldKey = Exclude<BuiltInOptionalFieldKey, 'chambers'>;
 
 export interface OptionalFieldsState {
   designation: string;
@@ -70,7 +74,7 @@ export async function resolveOptionalFieldsBeforeSave(
 }> {
   const hiddenSet = new Set(hiddenBuiltInFields);
 
-  const builtInResult: Record<BuiltInOptionalFieldKey, { bn: string; en: string }> = {
+  const builtInResult: Record<TextBuiltInOptionalFieldKey, { bn: string; en: string }> = {
     designation: { bn: values.designation.trim(), en: values.designationEn.trim() },
     spouseName: { bn: values.spouseName.trim(), en: values.spouseNameEn.trim() },
     sonName: { bn: values.sonName.trim(), en: values.sonNameEn.trim() },
@@ -79,7 +83,7 @@ export async function resolveOptionalFieldsBeforeSave(
 
   await Promise.all(
     BUILT_IN_OPTIONAL_FIELDS.map(async (meta) => {
-      if (hiddenSet.has(meta.key)) return;
+      if (meta.key === 'chambers' || hiddenSet.has(meta.key)) return;
       const entry = builtInResult[meta.key];
       if (entry.bn && !entry.en) {
         try {
@@ -148,6 +152,9 @@ interface OptionalFieldsSectionProps {
     val: string,
     onlyIfEmpty?: boolean
   ) => void;
+  profession?: string;
+  chambers?: MemberChamber[];
+  onChangeChambers?: React.Dispatch<React.SetStateAction<MemberChamber[]>>;
   inputClassName?: string;
 }
 
@@ -161,6 +168,9 @@ export const OptionalFieldsSection: React.FC<OptionalFieldsSectionProps> = ({
   cacheRef,
   onChangeBuiltIn,
   onChangeCustom,
+  profession = '',
+  chambers,
+  onChangeChambers,
   inputClassName,
 }) => {
   const orderedFields = getOrderedOptionalFields(
@@ -174,7 +184,7 @@ export const OptionalFieldsSection: React.FC<OptionalFieldsSectionProps> = ({
     return null;
   }
 
-  const getBuiltInPair = (key: BuiltInOptionalFieldKey) => {
+  const getBuiltInPair = (key: TextBuiltInOptionalFieldKey) => {
     switch (key) {
       case 'designation':
         return { bn: values.designation, en: values.designationEn };
@@ -187,7 +197,7 @@ export const OptionalFieldsSection: React.FC<OptionalFieldsSectionProps> = ({
     }
   };
 
-  const handleBlurBuiltIn = async (key: BuiltInOptionalFieldKey, bnVal: string) => {
+  const handleBlurBuiltIn = async (key: TextBuiltInOptionalFieldKey, bnVal: string) => {
     const pair = getBuiltInPair(key);
     if (!bnVal.trim() || pair.en.trim()) return;
     try {
@@ -223,7 +233,23 @@ export const OptionalFieldsSection: React.FC<OptionalFieldsSectionProps> = ({
       </h3>
       <div className="space-y-3">
         {orderedFields.map((field) => {
-          if (field.isBuiltIn && field.builtInKey) {
+          if (field.isBuiltIn && field.builtInKey === 'chambers') {
+            if (!onChangeChambers || !chambers) return null;
+            return (
+              <ChambersEditor
+                key={field.id}
+                lang={lang}
+                profession={profession}
+                chambers={chambers}
+                cacheRef={cacheRef}
+                onChange={onChangeChambers}
+                labelBn={field.labelBn}
+                labelEn={field.labelEn}
+              />
+            );
+          }
+
+          if (field.isBuiltIn && field.builtInKey && field.builtInKey !== 'chambers') {
             const key = field.builtInKey;
             const pair = getBuiltInPair(key);
             return (
