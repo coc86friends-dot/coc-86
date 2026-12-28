@@ -54,6 +54,7 @@ import {
   normalizeChambers,
   resolveChambersBeforeSave,
 } from '../components/ChambersEditor';
+import { formatDisplayNameList } from '../components/RepeatableNameField';
 
 interface ProfilePageProps {
   lang: Language;
@@ -769,7 +770,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                             | 'sonNameEn'
                             | 'daughterNameEn'
                         ];
-                      value = getLocalizedFieldValue(lang, bn, en);
+                      value =
+                        textKey === 'sonName' || textKey === 'daughterName'
+                          ? formatDisplayNameList(lang, bn, en)
+                          : getLocalizedFieldValue(lang, bn, en);
                     } else {
                       value = getLocalizedFieldValue(
                         lang,

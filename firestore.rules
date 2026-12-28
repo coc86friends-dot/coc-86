@@ -158,10 +158,10 @@ service cloud.firestore {
         isOptStr(data, 'designationEn', 150) &&
         isOptStr(data, 'spouseName', 150) &&
         isOptStr(data, 'spouseNameEn', 150) &&
-        isOptStr(data, 'sonName', 150) &&
-        isOptStr(data, 'sonNameEn', 150) &&
-        isOptStr(data, 'daughterName', 150) &&
-        isOptStr(data, 'daughterNameEn', 150) &&
+        isOptStr(data, 'sonName', 1000) &&
+        isOptStr(data, 'sonNameEn', 1000) &&
+        isOptStr(data, 'daughterName', 1000) &&
+        isOptStr(data, 'daughterNameEn', 1000) &&
         isOptStr(data, 'photoUrl', 300000) &&
         isOptStr(data, 'singlePhotoUrl', 300000) &&
         isOptStr(data, 'familyPhotoUrl', 300000) &&

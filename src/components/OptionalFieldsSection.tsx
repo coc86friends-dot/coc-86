@@ -13,6 +13,7 @@ import {
 } from '../utils/translations';
 import { BilingualOptionalField } from './BilingualOptionalField';
 import { ChambersEditor } from './ChambersEditor';
+import { RepeatableNameField, resolveRepeatableNamePair } from './RepeatableNameField';
 
 type TextBuiltInOptionalFieldKey = Exclude<BuiltInOptionalFieldKey, 'chambers'>;
 
@@ -85,6 +86,17 @@ export async function resolveOptionalFieldsBeforeSave(
     BUILT_IN_OPTIONAL_FIELDS.map(async (meta) => {
       if (meta.key === 'chambers' || hiddenSet.has(meta.key)) return;
       const entry = builtInResult[meta.key];
+      if (meta.key === 'sonName' || meta.key === 'daughterName') {
+        const resolved = await resolveRepeatableNamePair(
+          cacheRef,
+          `builtin:${meta.key}`,
+          entry.bn,
+          entry.en
+        );
+        entry.bn = resolved.bn;
+        entry.en = resolved.en;
+        return;
+      }
       if (entry.bn && !entry.en) {
         try {
           entry.en = await translateKeyIfBlank(cacheRef, `builtin:${meta.key}`, entry.bn);
@@ -252,6 +264,30 @@ export const OptionalFieldsSection: React.FC<OptionalFieldsSectionProps> = ({
           if (field.isBuiltIn && field.builtInKey && field.builtInKey !== 'chambers') {
             const key = field.builtInKey;
             const pair = getBuiltInPair(key);
+            if (key === 'sonName' || key === 'daughterName') {
+              const isSon = key === 'sonName';
+              return (
+                <RepeatableNameField
+                  key={field.id}
+                  lang={lang}
+                  labelBn={field.labelBn}
+                  labelEn={field.labelEn}
+                  itemLabelBn={isSon ? 'পুত্র' : 'কন্যা'}
+                  itemLabelEn={isSon ? 'Son' : 'Daughter'}
+                  addLabelBn={isSon ? 'আরও পুত্র যোগ করুন' : 'আরও কন্যা যোগ করুন'}
+                  addLabelEn={isSon ? 'Add Another Son' : 'Add Another Daughter'}
+                  valueBn={pair.bn}
+                  valueEn={pair.en}
+                  placeholderBn={field.placeholderBn}
+                  placeholderEn={field.placeholderEn}
+                  inputClassName={inputClassName}
+                  cacheRef={cacheRef}
+                  cacheKeyPrefix={`builtin:${key}`}
+                  onChangeBn={(val) => onChangeBuiltIn(key, 'bn', val)}
+                  onChangeEn={(val) => onChangeBuiltIn(key, 'en', val)}
+                />
+              );
+            }
             return (
               <BilingualOptionalField
                 key={field.id}

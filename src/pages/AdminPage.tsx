@@ -1483,6 +1483,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                     <span className="text-xs font-bold uppercase px-2.5 py-1 rounded bg-emerald-50 text-[#116530] border border-emerald-200">
                                       {field.builtInKey === 'chambers'
                                         ? t(lang, 'একাধিক চেম্বার (রিপিটেবল)', 'Repeatable (Default)')
+                                        : field.builtInKey === 'sonName' || field.builtInKey === 'daughterName'
+                                        ? t(lang, 'একাধিক নাম (রিপিটেবল)', 'Repeatable Names (Default)')
                                         : t(lang, 'টেক্সট (ডিফল্ট)', 'Text (Default)')}
                                     </span>
                                   ) : (
@@ -1563,7 +1565,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   <span className="text-slate-500 text-sm">({displayEn})</span>
                                   {field.isBuiltIn ? (
                                     <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-50 text-[#116530] border border-emerald-200">
-                                      {field.builtInKey === 'chambers'
+                                      {field.builtInKey === 'chambers' ||
+                                      field.builtInKey === 'sonName' ||
+                                      field.builtInKey === 'daughterName'
                                         ? t(lang, 'রিপিটেবল · ডিফল্ট', 'Repeatable · Default')
                                         : t(lang, 'ডিফল্ট', 'Default')}
                                     </span>
