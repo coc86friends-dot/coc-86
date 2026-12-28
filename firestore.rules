@@ -577,10 +577,11 @@ service cloud.firestore {
       allow get: if isValidId(uid) && isSignedIn() && request.auth.uid == uid;
       allow create, update: if isValidId(uid) && isSignedIn() && request.auth.uid == uid &&
         incoming().keys().hasAll(['updatedAt']) &&
-        incoming().keys().hasOnly(['notificationsEnabled', 'notificationPermission', 'lastReadNotificationsAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['notificationsEnabled', 'notificationPermission', 'lastReadNotificationsAt', 'clearedNotificationsAt', 'updatedAt']) &&
         (!('notificationsEnabled' in incoming()) || incoming().notificationsEnabled is bool) &&
         isOptStr(incoming(), 'notificationPermission', 32) &&
         (!('lastReadNotificationsAt' in incoming()) || incoming().lastReadNotificationsAt is int) &&
+        (!('clearedNotificationsAt' in incoming()) || incoming().clearedNotificationsAt is int) &&
         incoming().updatedAt == request.time;
     }
 

@@ -60,7 +60,9 @@ interface NotificationBellProps {
   adminNotifications?: AdminNotification[];
   appUpdate?: AppUpdateInfo | null;
   lastReadAt: number;
+  clearedAt?: number;
   onMarkAsRead: () => void;
+  onClearAll?: () => void;
   onClearCache?: () => void;
   onNavigate: (page: PageId) => void;
   onGoToPendingApprovals: () => void;
@@ -143,7 +145,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   adminNotifications = [],
   appUpdate = null,
   lastReadAt,
+  clearedAt = 0,
   onMarkAsRead,
+  onClearAll,
   onClearCache,
   onNavigate,
   onGoToPendingApprovals,
@@ -310,7 +314,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       });
     }
     entries.sort((a, b) => b.timestamp - a.timestamp);
-    return entries;
+    return entries.filter((item) => item.timestamp > clearedAt);
   }, [
     activeNotices,
     photoAlbums,
@@ -322,15 +326,40 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     chatMessages,
     topicById,
     currentUid,
+    clearedAt,
   ]);
-
-  const feedItems = useMemo(() => allFeedItems.slice(0, 40), [allFeedItems]);
 
   // Internal Admin / Assistant Admin role & authority change alerts (never visible to regular members)
   const adminRoleNotifications = useMemo(() => {
     if (!isAdmin) return [];
-    return adminNotifications.filter((n) => n.type === 'admin_role_change');
-  }, [isAdmin, adminNotifications]);
+    return adminNotifications.filter(
+      (n) =>
+        n.type === 'admin_role_change' &&
+        getTimestampMs(n.createdAt, n.id) > clearedAt
+    );
+  }, [isAdmin, adminNotifications, clearedAt]);
+
+  // Limit displayed notifications to at most 20 items, keeping Pending Member Approvals pinned at top
+  const pinnedPendingCount = showPendingAlerts ? pendingMembers.length : 0;
+  const visibleAdminRoleItems = useMemo(
+    () =>
+      adminRoleNotifications.slice(
+        0,
+        Math.max(0, Math.min(10, 20 - pinnedPendingCount))
+      ),
+    [adminRoleNotifications, pinnedPendingCount]
+  );
+  const remainingFeedSlots = Math.max(
+    0,
+    20 - pinnedPendingCount - visibleAdminRoleItems.length - (appUpdate ? 1 : 0)
+  );
+  const feedItems = useMemo(
+    () => allFeedItems.slice(0, remainingFeedSlots),
+    [allFeedItems, remainingFeedSlots]
+  );
+
+  const hasClearableNotifications =
+    feedItems.length > 0 || visibleAdminRoleItems.length > 0;
 
   const unreadAdminRoleCount = useMemo(
     () => adminRoleNotifications.filter((n) => !n.read).length,
@@ -340,8 +369,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   // Compute unread count (pending approvals only for Main Admin & permitted Assistant Admins)
   const unreadCount = useMemo(() => {
     let count = 0;
+    const effectiveReadCutoff = Math.max(lastReadAt, clearedAt);
     for (const item of allFeedItems) {
-      if (item.timestamp > lastReadAt) count += 1;
+      if (item.timestamp > effectiveReadCutoff) count += 1;
     }
     if (appUpdate) {
       count += 1;
@@ -356,6 +386,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   }, [
     allFeedItems,
     lastReadAt,
+    clearedAt,
     appUpdate,
     showPendingAlerts,
     isAdmin,
@@ -443,6 +474,15 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                   </h3>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {hasClearableNotifications && onClearAll && (
+                    <button
+                      type="button"
+                      onClick={() => onClearAll()}
+                      className="px-2 py-1.5 rounded-lg text-[11.5px] font-semibold text-slate-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {t(lang, 'সব মুছুন', 'Clear All')}
+                    </button>
+                  )}
                   {isAdmin && (
                     <button
                       type="button"
@@ -510,9 +550,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 )}
 
                 {/* 1b. ADMIN & ASSISTANT ADMIN ONLY: Internal Admin Role / Permission Changes */}
-                {isAdmin && adminRoleNotifications.length > 0 && (
+                {isAdmin && visibleAdminRoleItems.length > 0 && (
                   <div className="bg-indigo-50/75 divide-y divide-indigo-200/70 border-b border-indigo-200">
-                    {adminRoleNotifications.slice(0, 10).map((n) => {
+                    {visibleAdminRoleItems.map((n) => {
                       const timeStr = formatNotificationTime(
                         getTimestampMs(n.createdAt, n.id),
                         lang
@@ -596,7 +636,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 {feedItems.length === 0 &&
                 !appUpdate &&
                 (!showPendingAlerts || pendingMembers.length === 0) &&
-                (!isAdmin || adminRoleNotifications.length === 0) ? (
+                (!isAdmin || visibleAdminRoleItems.length === 0) ? (
                   <div className="px-6 py-10 text-center space-y-2">
                     <Bell className="w-8 h-8 text-slate-300 mx-auto" />
                     <p className="text-sm text-slate-500">

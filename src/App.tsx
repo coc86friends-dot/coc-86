@@ -278,6 +278,7 @@ function MainApp() {
   langRef.current = lang;
   const [unreadNotices, setUnreadNotices] = useState(0);
   const [lastReadNotificationsAt, setLastReadNotificationsAt] = useState<number>(0);
+  const [clearedNotificationsAt, setClearedNotificationsAt] = useState<number>(0);
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(() => readStoredAppUpdate());
   const [toast, setToast] = useState<string | null>(null);
 
@@ -1370,34 +1371,55 @@ function MainApp() {
     ? approvedMembersList.length
     : publicApprovedCount;
 
-  // Load per-user lastReadNotificationsAt from localStorage & Firestore
+  // Load per-user lastReadNotificationsAt & clearedNotificationsAt from localStorage & Firestore
   useEffect(() => {
     if (!user) {
       setLastReadNotificationsAt(0);
+      setClearedNotificationsAt(0);
       return;
     }
-    const lsKey = `coc86_last_read_notifs_${user.uid}`;
-    let localTs = 0;
+    const lsReadKey = `coc86_last_read_notifs_${user.uid}`;
+    const lsClearedKey = `coc86_cleared_notifs_${user.uid}`;
+    let localReadTs = 0;
+    let localClearedTs = 0;
     try {
-      const saved = localStorage.getItem(lsKey);
-      if (saved) localTs = Number(saved) || 0;
+      const savedRead = localStorage.getItem(lsReadKey);
+      if (savedRead) localReadTs = Number(savedRead) || 0;
+      const savedCleared = localStorage.getItem(lsClearedKey);
+      if (savedCleared) localClearedTs = Number(savedCleared) || 0;
     } catch {
       // ignore storage errors
     }
-    if (localTs > 0) {
-      setLastReadNotificationsAt(localTs);
-    }
+    setLastReadNotificationsAt(localReadTs);
+    setClearedNotificationsAt(localClearedTs);
 
     let cancelled = false;
     (async () => {
       try {
         const snap = await getDoc(doc(db, 'userPreferences', user.uid));
         if (cancelled || !snap.exists()) return;
-        const data = snap.data() as { lastReadNotificationsAt?: number };
-        if (typeof data.lastReadNotificationsAt === 'number' && data.lastReadNotificationsAt > localTs) {
+        const data = snap.data() as {
+          lastReadNotificationsAt?: number;
+          clearedNotificationsAt?: number;
+        };
+        if (
+          typeof data.lastReadNotificationsAt === 'number' &&
+          data.lastReadNotificationsAt > localReadTs
+        ) {
           setLastReadNotificationsAt(data.lastReadNotificationsAt);
           try {
-            localStorage.setItem(lsKey, String(data.lastReadNotificationsAt));
+            localStorage.setItem(lsReadKey, String(data.lastReadNotificationsAt));
+          } catch {
+            // ignore
+          }
+        }
+        if (
+          typeof data.clearedNotificationsAt === 'number' &&
+          data.clearedNotificationsAt > localClearedTs
+        ) {
+          setClearedNotificationsAt(data.clearedNotificationsAt);
+          try {
+            localStorage.setItem(lsClearedKey, String(data.clearedNotificationsAt));
           } catch {
             // ignore
           }
@@ -1424,6 +1446,31 @@ function MainApp() {
     setDoc(
       doc(db, 'userPreferences', user.uid),
       {
+        lastReadNotificationsAt: now,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch(() => {
+      // gracefully ignore offline / rules propagation errors
+    });
+  }, [user]);
+
+  const handleClearAllNotifications = useCallback(() => {
+    const now = Date.now();
+    setClearedNotificationsAt(now);
+    setLastReadNotificationsAt(now);
+    setUnreadNotices(0);
+    if (!user) return;
+    try {
+      localStorage.setItem(`coc86_cleared_notifs_${user.uid}`, String(now));
+      localStorage.setItem(`coc86_last_read_notifs_${user.uid}`, String(now));
+    } catch {
+      // ignore storage errors
+    }
+    setDoc(
+      doc(db, 'userPreferences', user.uid),
+      {
+        clearedNotificationsAt: now,
         lastReadNotificationsAt: now,
         updatedAt: serverTimestamp(),
       },
@@ -3668,7 +3715,9 @@ function MainApp() {
                 adminNotifications={realIsAdmin ? adminNotifications : []}
                 appUpdate={appUpdate}
                 lastReadAt={lastReadNotificationsAt}
+                clearedAt={clearedNotificationsAt}
                 onMarkAsRead={handleMarkNotificationsPanelRead}
+                onClearAll={handleClearAllNotifications}
                 onClearCache={handleClearCache}
                 onNavigate={handleNavigate}
                 onGoToPendingApprovals={handleGoToPendingApprovals}
