@@ -3726,7 +3726,6 @@ function MainApp() {
                   setActivePage('admin');
                   setFocusAdminNotificationsToken((prev) => prev + 1);
                 }}
-                onGoToPostNotice={handleGoToPostNotice}
                 onGoToOpinionTopic={handleGoToOpinionTopic}
               />
             )}
@@ -3761,6 +3760,7 @@ function MainApp() {
               isSignedIn={!!user}
               isApproved={realIsApproved}
               isAdmin={currentPermissions.members}
+              canPostNotice={realIsAdmin && currentPermissions.notices}
               canEditSite={currentPermissions.history}
               isSystemSuperAdmin={isSystemSuperAdmin}
               userDisplayName={
@@ -3774,6 +3774,7 @@ function MainApp() {
               photoAlbums={photoAlbums}
               onSaveConfig={handleSaveConfig}
               onGoToPendingApprovals={handleGoToPendingApprovals}
+              onGoToPostNotice={handleGoToPostNotice}
               onNavigate={handleNavigate}
               onEmailSignIn={handleEmailSignIn}
               onGoogleSignIn={handleSignIn}

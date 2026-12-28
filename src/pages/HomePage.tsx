@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Upload,
   Loader2,
+  Plus,
 } from 'lucide-react';
 import {
   BuiltInOptionalFieldKey,
@@ -120,6 +121,7 @@ interface HomePageProps {
   isSignedIn: boolean;
   isApproved: boolean;
   isAdmin: boolean;
+  canPostNotice?: boolean;
   canEditSite?: boolean;
   isSystemSuperAdmin?: boolean;
   userDisplayName?: string;
@@ -127,6 +129,7 @@ interface HomePageProps {
   photoAlbums?: PhotoAlbum[];
   onSaveConfig?: (config: SiteConfig) => Promise<void>;
   onGoToPendingApprovals?: () => void;
+  onGoToPostNotice?: () => void;
   onNavigate: (page: PageId) => void;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
   onGoogleSignIn: () => Promise<void>;
@@ -158,6 +161,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   isSignedIn,
   isApproved,
   isAdmin,
+  canPostNotice = false,
   canEditSite,
   isSystemSuperAdmin = false,
   userDisplayName,
@@ -165,6 +169,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   photoAlbums = [],
   onSaveConfig,
   onGoToPendingApprovals,
+  onGoToPostNotice,
   onNavigate,
   onEmailSignIn,
   onGoogleSignIn,
@@ -558,13 +563,26 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             </div>
 
-            <button
-              onClick={() => onNavigate('directory')}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#1E3A8A] hover:bg-[#0F294A] text-white text-sm font-semibold cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              {t(lang, 'ডিরেক্টরি খুলুন', 'Open Directory')}
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <div className="w-full sm:w-64 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigate('directory')}
+                className="w-full py-3 px-5 rounded-xl bg-[#1E3A8A] hover:bg-[#0F294A] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>{t(lang, 'ডিরেক্টরি খুলুন', 'Open Directory')}</span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              </button>
+              {canPostNotice && onGoToPostNotice && (
+                <button
+                  type="button"
+                  onClick={onGoToPostNotice}
+                  className="w-full mt-3 py-3 px-5 rounded-xl bg-[#1B6B3A] hover:bg-[#14532D] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>{t(lang, 'নতুন নোটিশ দিন', 'Post Notice')}</span>
+                </button>
+              )}
+            </div>
           </section>
 
           {/* Dashboard Summary Stats Grid (Hidden from public/unauthenticated view) */}

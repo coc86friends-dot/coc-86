@@ -8,7 +8,7 @@ import {
   MessageSquare,
   MessagesSquare,
   Palette,
-  Plus,
+  Trash2,
   UserPlus,
   X,
   ArrowRight,
@@ -67,7 +67,6 @@ interface NotificationBellProps {
   onNavigate: (page: PageId) => void;
   onGoToPendingApprovals: () => void;
   onGoToAdminNotifications?: () => void;
-  onGoToPostNotice: () => void;
   onGoToOpinionTopic: (topicId: string) => void;
 }
 
@@ -152,7 +151,6 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   onNavigate,
   onGoToPendingApprovals,
   onGoToAdminNotifications,
-  onGoToPostNotice,
   onGoToOpinionTopic,
 }) => {
   const showPendingAlerts = isAdmin && canManageMembers;
@@ -468,8 +466,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
               {/* Panel Header */}
               <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Bell className="w-4 h-4 text-[#116530] shrink-0" />
-                  <h3 className="font-display text-base font-bold text-[#0F294A] truncate">
+                  <Bell className="w-4 h-4 sm:w-5 sm:h-5 text-[#116530] shrink-0" />
+                  <h3 className="font-display text-base sm:text-lg font-bold text-[#0F294A] truncate">
                     {t(lang, 'নোটিফিকেশন', 'Notifications')}
                   </h3>
                 </div>
@@ -478,22 +476,10 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                     <button
                       type="button"
                       onClick={() => onClearAll()}
-                      className="px-2 py-1.5 rounded-lg text-[11.5px] font-semibold text-slate-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-base sm:text-lg font-bold text-slate-700 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      {t(lang, 'সব মুছুন', 'Clear All')}
-                    </button>
-                  )}
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsOpen(false);
-                        onGoToPostNotice();
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#116530] hover:bg-[#0B4120] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      {t(lang, 'নতুন নোটিশ দিন', 'Post Notice')}
+                      <Trash2 className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
+                      <span>{t(lang, 'সব মুছুন', 'Clear All')}</span>
                     </button>
                   )}
                   <button
