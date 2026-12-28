@@ -84,6 +84,7 @@ export type PageId =
   | 'videos'
   | 'creative'
   | 'opinion'
+  | 'chat'
   | 'admin'
   | 'register'
   | 'profile';
@@ -301,4 +302,32 @@ export interface OpinionMessage {
   authorNickname: string;
   authorFullName: string;
   createdAt?: string;
+}
+
+export type ChatReactionKey = 'like' | 'love' | 'laugh';
+
+export interface ChatReplyQuote {
+  messageId: string;
+  authorUid: string;
+  authorNickname: string;
+  textPreview: string;
+}
+
+export interface ChatReactions {
+  like?: string[];
+  love?: string[];
+  laugh?: string[];
+}
+
+export interface ChatMessage {
+  id: string;
+  text: string;
+  authorUid: string;
+  authorNickname: string;
+  authorFullName: string;
+  mentionedUserIds?: string[];
+  replyTo?: ChatReplyQuote;
+  reactions?: ChatReactions;
+  createdAt?: string;
+  editedAt?: string;
 }

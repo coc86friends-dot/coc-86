@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AtSign,
   Bell,
   Calendar,
   Megaphone,
   MessageSquare,
+  MessagesSquare,
   Palette,
   Plus,
   UserPlus,
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   AdminNotification,
+  ChatMessage,
   CreativeWork,
   Language,
   MemberProfile,
@@ -50,6 +53,7 @@ interface NotificationBellProps {
   creativeWorks: CreativeWork[];
   opinionTopics: OpinionTopic[];
   opinionMessages: OpinionMessage[];
+  chatMessages?: ChatMessage[];
   members: MemberProfile[];
   approvedMembers?: MemberProfile[];
   pendingMembers: MemberProfile[];
@@ -132,6 +136,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   creativeWorks,
   opinionTopics,
   opinionMessages,
+  chatMessages = [],
   members,
   approvedMembers = [],
   pendingMembers,
@@ -191,7 +196,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     | { kind: 'single_photo'; id: string; timestamp: number; data: MemberProfile }
     | { kind: 'family_photo'; id: string; timestamp: number; data: MemberProfile }
     | { kind: 'opinion_topic'; id: string; timestamp: number; data: OpinionTopic }
-    | { kind: 'opinion_message'; id: string; timestamp: number; data: OpinionMessage; topic: OpinionTopic };
+    | { kind: 'opinion_message'; id: string; timestamp: number; data: OpinionMessage; topic: OpinionTopic }
+    | { kind: 'chat_mention'; id: string; timestamp: number; data: ChatMessage }
+    | { kind: 'chat_message'; id: string; timestamp: number; data: ChatMessage };
 
   const allFeedItems = useMemo<FeedEntry[]>(() => {
     const entries: FeedEntry[] = [];
@@ -289,6 +296,19 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         topic: parentTopic,
       });
     }
+    for (const cm of chatMessages) {
+      if (currentUid && cm.authorUid === currentUid) continue;
+      const isMentioned =
+        Boolean(currentUid) &&
+        Array.isArray(cm.mentionedUserIds) &&
+        cm.mentionedUserIds.includes(currentUid);
+      entries.push({
+        kind: isMentioned ? 'chat_mention' : 'chat_message',
+        id: `${isMentioned ? 'chat-mention' : 'chat-msg'}-${cm.id}`,
+        timestamp: getTimestampMs(cm.createdAt, cm.id),
+        data: cm,
+      });
+    }
     entries.sort((a, b) => b.timestamp - a.timestamp);
     return entries;
   }, [
@@ -299,6 +319,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     approvedMembers,
     opinionTopics,
     opinionMessages,
+    chatMessages,
     topicById,
     currentUid,
   ]);
@@ -843,7 +864,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
                               <span className="text-[#0369A1] font-semibold">
-                                {t(lang, 'মতামত', 'Opinion')}
+                                {t(lang, 'বিষয়ভিত্তিক মতামত', 'Topic Opinions')}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>{timeStr}</span>
@@ -857,6 +878,97 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                             </p>
                             <p className="text-xs text-slate-600 mt-0.5 line-clamp-2 leading-snug break-words">
                               {msg.text}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    if (entry.kind === 'chat_mention') {
+                      const cm = entry.data;
+                      const authorName =
+                        memberNicknameByUid.get(cm.authorUid) ||
+                        cm.authorNickname ||
+                        cm.authorFullName ||
+                        t(lang, 'একজন বন্ধু', 'A batchmate');
+                      const preview = cm.text.replace(/\s+/g, ' ').trim().slice(0, 120);
+                      const timeStr = formatNotificationTime(entry.timestamp, lang);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onNavigate('chat');
+                          }}
+                          className="w-full text-left px-4 py-3.5 bg-sky-50/90 hover:bg-sky-100/80 border-l-4 border-l-[#1D4ED8] transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-[#1D4ED8] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                            <AtSign className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-sky-900/70">
+                              <span className="text-[#1D4ED8] font-bold">
+                                {t(lang, 'আড্ডায় মেনশন', 'Mentioned in Chat')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{timeStr}</span>
+                            </div>
+                            <p className="text-sm font-bold text-[#0F294A] mt-0.5 leading-snug">
+                              {t(
+                                lang,
+                                `${authorName} আড্ডায় আপনাকে মেনশন করেছেন`,
+                                `${authorName} mentioned you in Chat Box`
+                              )}
+                            </p>
+                            <p className="text-xs text-slate-700 mt-0.5 line-clamp-2 leading-snug break-words">
+                              “{preview}{cm.text.length > 120 ? '...' : ''}”
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    if (entry.kind === 'chat_message') {
+                      const cm = entry.data;
+                      const authorName =
+                        memberNicknameByUid.get(cm.authorUid) ||
+                        cm.authorNickname ||
+                        cm.authorFullName ||
+                        t(lang, 'একজন বন্ধু', 'A batchmate');
+                      const rawTrimmed = cm.text.replace(/\s+/g, ' ').trim();
+                      const preview =
+                        rawTrimmed.length > 70
+                          ? `${rawTrimmed.slice(0, 70)}...`
+                          : rawTrimmed;
+                      const timeStr = formatNotificationTime(entry.timestamp, lang);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onNavigate('chat');
+                          }}
+                          className="w-full text-left px-4 py-3.5 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-3"
+                        >
+                          <span className="w-9 h-9 rounded-full bg-emerald-50 border border-emerald-200 text-[#116530] flex items-center justify-center shrink-0 mt-0.5">
+                            <MessagesSquare className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <span className="text-[#116530] font-semibold">
+                                {t(lang, 'আড্ডা', 'Chat Box')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{timeStr}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0F172A] mt-0.5 leading-snug break-words">
+                              {t(
+                                lang,
+                                `${authorName} আড্ডায় একটি মেসেজ দিয়েছেন: '${preview}'`,
+                                `${authorName} sent a message in Chat Box: '${preview}'`
+                              )}
                             </p>
                           </div>
                         </button>

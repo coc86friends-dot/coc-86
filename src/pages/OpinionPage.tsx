@@ -385,7 +385,7 @@ export const OpinionPage: React.FC<OpinionPageProps> = ({
           </p>
           <h1 className="mt-1 font-display text-3xl md:text-4xl font-bold text-[#0F172A] flex items-center gap-2.5">
             <MessageSquare className="w-7 h-7 md:w-8 md:h-8 text-[#116530] shrink-0" />
-            <span>{t(lang, 'মতামত', 'Opinion')}</span>
+            <span>{t(lang, 'বিষয়ভিত্তিক মতামত', 'Topic Opinions')}</span>
           </h1>
         </div>
         <button

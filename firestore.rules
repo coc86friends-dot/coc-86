@@ -343,6 +343,70 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidChatReplyTo(reply) {
+      return reply is map &&
+        reply.keys().hasAll(['messageId', 'authorUid', 'authorNickname', 'textPreview']) &&
+        reply.keys().hasOnly(['messageId', 'authorUid', 'authorNickname', 'textPreview']) &&
+        isValidId(reply.messageId) &&
+        isValidId(reply.authorUid) &&
+        isStr(reply.authorNickname, 1, 120) &&
+        isStr(reply.textPreview, 1, 240);
+    }
+
+    function isValidChatReactions(reactions) {
+      return reactions is map &&
+        reactions.size() <= 3 &&
+        reactions.keys().hasOnly(['like', 'love', 'laugh']) &&
+        (!('like' in reactions) || (reactions.like is list && reactions.like.size() <= 500)) &&
+        (!('love' in reactions) || (reactions.love is list && reactions.love.size() <= 500)) &&
+        (!('laugh' in reactions) || (reactions.laugh is list && reactions.laugh.size() <= 500));
+    }
+
+    function isValidReactionKeyChange(oldMap, newMap, key) {
+      return oldMap.get(key, []) == newMap.get(key, []) || (
+        newMap.get(key, []) is list &&
+        newMap.get(key, []).size() <= 500 &&
+        (
+          (
+            !(request.auth.uid in oldMap.get(key, [])) &&
+            (request.auth.uid in newMap.get(key, [])) &&
+            newMap.get(key, []).size() == oldMap.get(key, []).size() + 1 &&
+            newMap.get(key, []).hasAll(oldMap.get(key, []))
+          ) ||
+          (
+            (request.auth.uid in oldMap.get(key, [])) &&
+            !(request.auth.uid in newMap.get(key, [])) &&
+            newMap.get(key, []).size() + 1 == oldMap.get(key, []).size() &&
+            oldMap.get(key, []).hasAll(newMap.get(key, []))
+          )
+        )
+      );
+    }
+
+    function isValidChatReactionUpdate(oldData, newData) {
+      return isValidChatReactions(newData.reactions) &&
+        isValidReactionKeyChange(oldData.get('reactions', {}), newData.reactions, 'like') &&
+        isValidReactionKeyChange(oldData.get('reactions', {}), newData.reactions, 'love') &&
+        isValidReactionKeyChange(oldData.get('reactions', {}), newData.reactions, 'laugh');
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['text', 'authorUid', 'authorNickname', 'authorFullName', 'createdAt']) &&
+        data.keys().hasOnly([
+          'text', 'authorUid', 'authorNickname', 'authorFullName',
+          'mentionedUserIds', 'replyTo', 'reactions', 'createdAt', 'editedAt'
+        ]) &&
+        isStr(data.text, 1, 3000) &&
+        isValidId(data.authorUid) &&
+        isStr(data.authorNickname, 1, 120) &&
+        isStr(data.authorFullName, 1, 150) &&
+        (!('mentionedUserIds' in data) || (data.mentionedUserIds is list && data.mentionedUserIds.size() <= 50)) &&
+        (!('replyTo' in data) || isValidChatReplyTo(data.replyTo)) &&
+        (!('reactions' in data) || isValidChatReactions(data.reactions)) &&
+        data.createdAt is timestamp &&
+        (!('editedAt' in data) || data.editedAt is timestamp);
+    }
+
     // Public institutional config (History, Logo Explanation, Social Links)
     match /siteConfig/{configId} {
       allow get: if isValidId(configId);
@@ -592,6 +656,39 @@ service cloud.firestore {
       allow list: if isApprovedMember() || isAdmin();
       allow create: if isValidId(messageId) && isValidOpinionMessage(incoming()) && (isApprovedMember() || isAdmin()) && incoming().authorUid == request.auth.uid && incoming().createdAt == request.time;
       allow delete: if isValidId(messageId) && (hasAdminPermission('opinions', true) || (isApprovedMember() && existing().authorUid == request.auth.uid));
+    }
+
+    // Group Chat Box ("আড্ডা / Chat Box") — locked to approved members & admins
+    // Author can edit & delete own messages; Admin/Assistant Admin (with opinions permission) can delete any message for moderation, never edit others'
+    match /chatMessages/{messageId} {
+      allow get: if isValidId(messageId) && (isApprovedMember() || isAdmin());
+      allow list: if isApprovedMember() || isAdmin();
+      allow create: if isValidId(messageId) &&
+        (isApprovedMember() || isAdmin()) &&
+        isValidChatMessage(incoming()) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        !('editedAt' in incoming()) &&
+        (!('reactions' in incoming()) || incoming().reactions.size() == 0);
+      allow update: if isValidId(messageId) &&
+        (isApprovedMember() || isAdmin()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt && (
+          (
+            existing().authorUid == request.auth.uid &&
+            isValidChatMessage(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['text', 'mentionedUserIds', 'editedAt']) &&
+            incoming().editedAt == request.time
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['reactions']) &&
+            isValidChatReactionUpdate(existing(), incoming())
+          )
+        );
+      allow delete: if isValidId(messageId) && (
+        hasAdminPermission('opinions', true) ||
+        (isApprovedMember() && existing().authorUid == request.auth.uid)
+      );
     }
   }
 }

@@ -19,13 +19,17 @@ import {
   User,
 } from 'firebase/auth';
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
+  FieldPath,
   getDoc,
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -45,6 +49,9 @@ import {
   AdminNotification,
   AdminPermissions,
   AdminRosterEntry,
+  ChatMessage,
+  ChatReactionKey,
+  ChatReplyQuote,
   CreativeCategory,
   CreativeWork,
   DepartedFriend,
@@ -123,6 +130,7 @@ import { FriendsFamilyPhotosPage } from './pages/FriendsFamilyPhotosPage';
 import { VideoGalleryPage } from './pages/VideoGalleryPage';
 import { CreativeWorksPage } from './pages/CreativeWorksPage';
 import { OpinionPage } from './pages/OpinionPage';
+import { ChatBoxPage } from './pages/ChatBoxPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AdminPage } from './pages/AdminPage';
@@ -242,6 +250,7 @@ function MainApp() {
   );
   const [opinionTopics, setOpinionTopics] = useState<OpinionTopic[]>([]);
   const [opinionMessages, setOpinionMessages] = useState<OpinionMessage[]>([]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
   // PWA, Notifications & Toast state
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -263,6 +272,7 @@ function MainApp() {
   const seenNoticeIdsRef = useRef<Set<string> | null>(null);
   const seenOpinionTopicIdsRef = useRef<Set<string> | null>(null);
   const seenOpinionMsgIdsRef = useRef<Set<string> | null>(null);
+  const seenChatMsgIdsRef = useRef<Set<string> | null>(null);
   const ensuredPendingUidRef = useRef<string | null>(null);
   const langRef = useRef<Language>(lang);
   langRef.current = lang;
@@ -684,6 +694,62 @@ function MainApp() {
       unsubTopics();
       unsubMessages();
     };
+  }, [authReady, user, realIsApproved, realIsAdmin]);
+
+  // Live Group Chat Box ("আড্ডা / Chat Box") strictly for approved members & admins
+  useEffect(() => {
+    if (!authReady || !user || (!realIsApproved && !realIsAdmin)) {
+      setChatMessages([]);
+      seenChatMsgIdsRef.current = null;
+      return;
+    }
+    const unsubChat = onSnapshot(
+      query(collection(db, 'chatMessages'), orderBy('createdAt', 'desc'), limit(200)),
+      (snap) => {
+        const list: ChatMessage[] = snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            ...(raw as Omit<ChatMessage, 'id'>),
+            id: d.id,
+            createdAt: toIsoTimestamp(raw.createdAt),
+            editedAt: raw.editedAt ? toIsoTimestamp(raw.editedAt) : undefined,
+          };
+        });
+        setChatMessages(list);
+
+        if (seenChatMsgIdsRef.current === null) {
+          seenChatMsgIdsRef.current = new Set(list.map((m) => m.id));
+          return;
+        }
+        const newlyAdded = list.filter(
+          (m) => !seenChatMsgIdsRef.current!.has(m.id) && m.authorUid !== user.uid
+        );
+        list.forEach((m) => seenChatMsgIdsRef.current!.add(m.id));
+        if (newlyAdded.length > 0) {
+          const latest = newlyAdded[0];
+          const currentLang = langRef.current;
+          const sender = latest.authorNickname || latest.authorFullName || 'COC 86';
+          const isMentioned =
+            Array.isArray(latest.mentionedUserIds) && latest.mentionedUserIds.includes(user.uid);
+          const preview = (latest.text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+          showSystemNotification({
+            title: isMentioned
+              ? currentLang === 'bn'
+                ? `${sender} আড্ডায় আপনাকে মেনশন করেছেন`
+                : `${sender} mentioned you in Chat Box`
+              : currentLang === 'bn'
+              ? `${sender} আড্ডায় একটি মেসেজ দিয়েছেন`
+              : `${sender} sent a message in Chat Box`,
+            body: preview,
+            tag: 'coc86-alert',
+          });
+        }
+      },
+      () => {
+        // ignore listener errors
+      }
+    );
+    return () => unsubChat();
   }, [authReady, user, realIsApproved, realIsAdmin]);
 
   // Real-time dynamic professions & custom optional profile fields (appSettings/formConfig)
@@ -3218,6 +3284,109 @@ function MainApp() {
     }
   };
 
+  // Group Chat Box ("আড্ডা / Chat Box") handlers
+  const handleAddChatMessage = async (payload: {
+    text: string;
+    mentionedUserIds: string[];
+    replyTo?: ChatReplyQuote;
+  }) => {
+    if (!user || (!realIsApproved && !realIsAdmin)) {
+      throw new Error('Unauthorized');
+    }
+    const cleanText = payload.text.trim().slice(0, 3000);
+    if (!cleanText) return;
+    const id = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const { nickname, fullName } = getOpinionAuthorInfo();
+
+    const docData: Record<string, unknown> = {
+      text: cleanText,
+      authorUid: user.uid,
+      authorNickname: nickname,
+      authorFullName: fullName,
+      createdAt: serverTimestamp(),
+    };
+    const safeMentions = Array.from(new Set(payload.mentionedUserIds.filter(Boolean))).slice(0, 50);
+    if (safeMentions.length > 0) {
+      docData.mentionedUserIds = safeMentions;
+    }
+    if (payload.replyTo) {
+      docData.replyTo = {
+        messageId: payload.replyTo.messageId,
+        authorUid: payload.replyTo.authorUid,
+        authorNickname: (payload.replyTo.authorNickname || 'Member').slice(0, 120),
+        textPreview: (payload.replyTo.textPreview || '').slice(0, 240),
+      };
+    }
+
+    try {
+      await setDoc(doc(db, 'chatMessages', id), docData);
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Failed to send message';
+      showToast(t(lang, `মেসেজ পাঠানো যায়নি: ${msg}`, `Could not send message: ${msg}`));
+      throw new Error(msg);
+    }
+  };
+
+  const handleUpdateChatMessage = async (payload: {
+    messageId: string;
+    text: string;
+    mentionedUserIds: string[];
+  }) => {
+    if (!user) return;
+    const target = chatMessages.find((m) => m.id === payload.messageId);
+    // Strict permission: ONLY the author can edit their own message
+    if (!target || target.authorUid !== user.uid) return;
+    const cleanText = payload.text.trim().slice(0, 3000);
+    if (!cleanText) return;
+
+    const safeMentions = Array.from(new Set(payload.mentionedUserIds.filter(Boolean))).slice(0, 50);
+    try {
+      await updateDoc(doc(db, 'chatMessages', payload.messageId), {
+        text: cleanText,
+        mentionedUserIds: safeMentions,
+        editedAt: serverTimestamp(),
+      });
+      showToast(t(lang, 'মেসেজটি আপডেট হয়েছে।', 'Message updated.'));
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Failed to update message';
+      showToast(t(lang, `আপডেট করা যায়নি: ${msg}`, `Could not update message: ${msg}`));
+      throw new Error(msg);
+    }
+  };
+
+  const handleDeleteChatMessage = async (messageId: string) => {
+    if (!user) return;
+    const target = chatMessages.find((m) => m.id === messageId);
+    const canDelete = currentPermissions.opinions || (target && target.authorUid === user.uid);
+    if (!canDelete) return;
+
+    try {
+      await deleteDoc(doc(db, 'chatMessages', messageId));
+      showToast(t(lang, 'মেসেজটি মুছে ফেলা হয়েছে।', 'Message deleted.'));
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Failed to delete message';
+      showToast(t(lang, `মুছে ফেলা যায়নি: ${msg}`, `Could not delete message: ${msg}`));
+      throw new Error(msg);
+    }
+  };
+
+  const handleToggleChatReaction = async (messageId: string, key: ChatReactionKey) => {
+    if (!user || (!realIsApproved && !realIsAdmin)) return;
+    const target = chatMessages.find((m) => m.id === messageId);
+    const existingList = target?.reactions?.[key] || [];
+    const hasReacted = existingList.includes(user.uid);
+    try {
+      await updateDoc(
+        doc(db, 'chatMessages', messageId),
+        new FieldPath('reactions', key),
+        hasReacted ? arrayRemove(user.uid) : arrayUnion(user.uid)
+      );
+    } catch (err) {
+      const msg = (err as { message?: string })?.message || 'Failed to update reaction';
+      showToast(t(lang, `রিঅ্যাকশন আপডেট হয়নি: ${msg}`, `Could not update reaction: ${msg}`));
+    }
+  };
+
   // Sidebar utility actions
   const handleInstallClick = async () => {
     if (isInstalled) {
@@ -3490,6 +3659,7 @@ function MainApp() {
                 creativeWorks={creativeWorks}
                 opinionTopics={opinionTopics}
                 opinionMessages={opinionMessages}
+                chatMessages={chatMessages}
                 photoAlbums={photoAlbums}
                 videoItems={videoItems}
                 approvedMembers={approvedMembersList}
@@ -3723,6 +3893,22 @@ function MainApp() {
               onDeleteMessage={handleDeleteOpinionMessage}
               focusTopicId={focusOpinionTopicId}
               focusTopicToken={focusOpinionTopicToken}
+            />
+          )}
+
+          {activePage === 'chat' && !isPendingApproval && user && (
+            <ChatBoxPage
+              lang={lang}
+              messages={chatMessages}
+              members={approvedMembersList}
+              currentUid={user.uid}
+              currentUserNickname={currentUserNickname}
+              currentUserFullName={currentUserFullName}
+              canModerate={currentPermissions.opinions}
+              onAddMessage={handleAddChatMessage}
+              onUpdateMessage={handleUpdateChatMessage}
+              onDeleteMessage={handleDeleteChatMessage}
+              onToggleReaction={handleToggleChatReaction}
             />
           )}
 

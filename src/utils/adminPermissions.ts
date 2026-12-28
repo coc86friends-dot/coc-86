@@ -66,10 +66,10 @@ export const ADMIN_PERMISSION_LIST: AdminPermissionMeta[] = [
   },
   {
     key: 'opinions',
-    labelBn: 'মতামত (আলোচনা)',
-    labelEn: 'Opinions / Discussions',
-    descBn: 'আলোচনার বিষয় তৈরি/এডিট/ডিলিট এবং মন্তব্য মডারেশন',
-    descEn: 'Create/edit/delete discussion topics and moderate comments',
+    labelBn: 'বিষয়ভিত্তিক মতামত ও আড্ডা',
+    labelEn: 'Topic Opinions & Chat Box',
+    descBn: 'আলোচনার বিষয় তৈরি/এডিট/ডিলিট এবং মতামত ও আড্ডার মেসেজ মডারেশন',
+    descEn: 'Create/edit/delete topics and moderate opinion & chat messages',
     defaultEnabled: true,
   },
   {

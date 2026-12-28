@@ -202,6 +202,39 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["category", "titleEn", "titleBn", "creatorNameEn", "creatorNameBn", "descriptionEn", "descriptionBn", "externalUrl", "authorUid", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time WhatsApp-style group chat message in আড্ডা / Chat Box for approved alumni and admins.",
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorNickname": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorFullName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "mentionedUserIds": { "type": "array", "maxItems": 50 },
+        "replyTo": {
+          "type": "object",
+          "properties": {
+            "messageId": { "type": "string", "maxLength": 128 },
+            "authorUid": { "type": "string", "maxLength": 128 },
+            "authorNickname": { "type": "string", "maxLength": 120 },
+            "textPreview": { "type": "string", "maxLength": 240 }
+          },
+          "required": ["messageId", "authorUid", "authorNickname", "textPreview"]
+        },
+        "reactions": {
+          "type": "object",
+          "properties": {
+            "like": { "type": "array", "maxItems": 500 },
+            "love": { "type": "array", "maxItems": 500 },
+            "laugh": { "type": "array", "maxItems": 500 }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "editedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["text", "authorUid", "authorNickname", "authorFullName", "createdAt"]
     }
   },
   "firestore": {
@@ -248,6 +281,10 @@
     "/stats/{statId}": {
       "schema": { "$ref": "#/entities/PublicStats" },
       "description": "Public non-PII live counter document (stats/public) for approved member count."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time WhatsApp-style group chat messages for approved members and admins."
     }
   }
 }

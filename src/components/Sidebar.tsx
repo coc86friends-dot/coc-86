@@ -11,6 +11,7 @@ import {
   Video,
   Sparkles,
   MessageSquare,
+  MessagesSquare,
   Settings,
   Download,
   Bell,
@@ -299,19 +300,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </button>
 
-        {/* Opinion / Topic-Based Discussion Menu Button */}
+        {/* Topic Opinions / Discussion Menu Button */}
         <button
           type="button"
           disabled={isPending}
           aria-disabled={isPending}
           onClick={() => handleSelect('opinion')}
           className={navItemClass(activePage === 'opinion', isPending)}
-          title={lockedTitle(t(lang, 'মতামত', 'Opinion'))}
+          title={lockedTitle(t(lang, 'বিষয়ভিত্তিক মতামত', 'Topic Opinions'))}
         >
           <MessageSquare className="w-5 h-5 shrink-0" />
           {!isCollapsed && (
             <>
-              <span className="flex-1 truncate">{t(lang, 'মতামত', 'Opinion')}</span>
+              <span className="flex-1 truncate">
+                {t(lang, 'বিষয়ভিত্তিক মতামত', 'Topic Opinions')}
+              </span>
+              {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
+            </>
+          )}
+        </button>
+
+        {/* Group Chat Box ("আড্ডা / Chat Box") Menu Button */}
+        <button
+          type="button"
+          disabled={isPending}
+          aria-disabled={isPending}
+          onClick={() => handleSelect('chat')}
+          className={navItemClass(activePage === 'chat', isPending)}
+          title={lockedTitle(t(lang, 'আড্ডা', 'Chat Box'))}
+        >
+          <MessagesSquare className="w-5 h-5 shrink-0" />
+          {!isCollapsed && (
+            <>
+              <span className="flex-1 truncate">{t(lang, 'আড্ডা', 'Chat Box')}</span>
               {isPending && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />}
             </>
           )}
