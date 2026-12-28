@@ -13,7 +13,11 @@ import {
 } from '../utils/translations';
 import { BilingualOptionalField } from './BilingualOptionalField';
 import { ChambersEditor } from './ChambersEditor';
-import { RepeatableNameField, resolveRepeatableNamePair } from './RepeatableNameField';
+import {
+  detectRepeatableChildKind,
+  RepeatableNameField,
+  resolveRepeatableNamePair,
+} from './RepeatableNameField';
 
 type TextBuiltInOptionalFieldKey = Exclude<BuiltInOptionalFieldKey, 'chambers'>;
 
@@ -114,6 +118,17 @@ export async function resolveOptionalFieldsBeforeSave(
     customFields.map(async (field) => {
       const bn = (values.customValues[field.id] || '').trim();
       let en = (values.customValuesEn[field.id] || '').trim();
+      if (detectRepeatableChildKind(field)) {
+        const resolved = await resolveRepeatableNamePair(
+          cacheRef,
+          `custom:${field.id}`,
+          bn,
+          en
+        );
+        if (resolved.bn) cleanedCustom[field.id] = resolved.bn;
+        if (resolved.en) cleanedCustomEn[field.id] = resolved.en;
+        return;
+      }
       if (bn) cleanedCustom[field.id] = bn;
       if (field.type === 'number' || field.type === 'date') {
         if (bn) cleanedCustomEn[field.id] = bn;
@@ -264,8 +279,9 @@ export const OptionalFieldsSection: React.FC<OptionalFieldsSectionProps> = ({
           if (field.isBuiltIn && field.builtInKey && field.builtInKey !== 'chambers') {
             const key = field.builtInKey;
             const pair = getBuiltInPair(key);
-            if (key === 'sonName' || key === 'daughterName') {
-              const isSon = key === 'sonName';
+            const childKind = detectRepeatableChildKind(field);
+            if (childKind) {
+              const isSon = childKind === 'son';
               return (
                 <RepeatableNameField
                   key={field.id}
@@ -302,6 +318,30 @@ export const OptionalFieldsSection: React.FC<OptionalFieldsSectionProps> = ({
                 onChangeBn={(val) => onChangeBuiltIn(key, 'bn', val)}
                 onChangeEn={(val) => onChangeBuiltIn(key, 'en', val)}
                 onBlurTranslate={(val) => void handleBlurBuiltIn(key, val)}
+              />
+            );
+          }
+
+          const customChildKind = detectRepeatableChildKind(field);
+          if (customChildKind) {
+            const isSon = customChildKind === 'son';
+            return (
+              <RepeatableNameField
+                key={field.id}
+                lang={lang}
+                labelBn={field.labelBn}
+                labelEn={field.labelEn}
+                itemLabelBn={isSon ? 'পুত্র' : 'কন্যা'}
+                itemLabelEn={isSon ? 'Son' : 'Daughter'}
+                addLabelBn={isSon ? 'আরও পুত্র যোগ করুন' : 'আরও কন্যা যোগ করুন'}
+                addLabelEn={isSon ? 'Add Another Son' : 'Add Another Daughter'}
+                valueBn={values.customValues[field.id] || ''}
+                valueEn={values.customValuesEn[field.id] || ''}
+                inputClassName={inputClassName}
+                cacheRef={cacheRef}
+                cacheKeyPrefix={`custom:${field.id}`}
+                onChangeBn={(val) => onChangeCustom(field.id, 'bn', val)}
+                onChangeEn={(val) => onChangeCustom(field.id, 'en', val)}
               />
             );
           }

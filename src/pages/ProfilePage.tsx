@@ -54,7 +54,10 @@ import {
   normalizeChambers,
   resolveChambersBeforeSave,
 } from '../components/ChambersEditor';
-import { formatDisplayNameList } from '../components/RepeatableNameField';
+import {
+  detectRepeatableChildKind,
+  formatDisplayNameList,
+} from '../components/RepeatableNameField';
 
 interface ProfilePageProps {
   lang: Language;
@@ -770,16 +773,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                             | 'sonNameEn'
                             | 'daughterNameEn'
                         ];
-                      value =
-                        textKey === 'sonName' || textKey === 'daughterName'
-                          ? formatDisplayNameList(lang, bn, en)
-                          : getLocalizedFieldValue(lang, bn, en);
+                      value = detectRepeatableChildKind(field)
+                        ? formatDisplayNameList(lang, bn, en)
+                        : getLocalizedFieldValue(lang, bn, en);
                     } else {
-                      value = getLocalizedFieldValue(
-                        lang,
-                        profile.customFields?.[field.id],
-                        profile.customFieldsEn?.[field.id]
-                      );
+                      value = detectRepeatableChildKind(field)
+                        ? formatDisplayNameList(
+                            lang,
+                            profile.customFields?.[field.id],
+                            profile.customFieldsEn?.[field.id]
+                          )
+                        : getLocalizedFieldValue(
+                            lang,
+                            profile.customFields?.[field.id],
+                            profile.customFieldsEn?.[field.id]
+                          );
                     }
                     return { field, value, isChambers: false, hasChambers: false };
                   })

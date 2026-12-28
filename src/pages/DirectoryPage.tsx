@@ -20,7 +20,10 @@ import {
 } from 'lucide-react';
 import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
 import { ChambersDisplayList, normalizeChambers } from '../components/ChambersEditor';
-import { formatDisplayNameList } from '../components/RepeatableNameField';
+import {
+  detectRepeatableChildKind,
+  formatDisplayNameList,
+} from '../components/RepeatableNameField';
 import { downloadImageFile } from '../utils/downloadHelper';
 import {
   BuiltInOptionalFieldKey,
@@ -508,16 +511,21 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                             | 'sonNameEn'
                             | 'daughterNameEn'
                         ];
-                      value =
-                        textKey === 'sonName' || textKey === 'daughterName'
-                          ? formatDisplayNameList(lang, bn, en)
-                          : getLocalizedFieldValue(lang, bn, en);
+                      value = detectRepeatableChildKind(field)
+                        ? formatDisplayNameList(lang, bn, en)
+                        : getLocalizedFieldValue(lang, bn, en);
                     } else {
-                      value = getLocalizedFieldValue(
-                        lang,
-                        selected.customFields?.[field.id],
-                        selected.customFieldsEn?.[field.id]
-                      );
+                      value = detectRepeatableChildKind(field)
+                        ? formatDisplayNameList(
+                            lang,
+                            selected.customFields?.[field.id],
+                            selected.customFieldsEn?.[field.id]
+                          )
+                        : getLocalizedFieldValue(
+                            lang,
+                            selected.customFields?.[field.id],
+                            selected.customFieldsEn?.[field.id]
+                          );
                     }
                     return { field, value, isChambers: false, hasChambers: false };
                   })

@@ -253,7 +253,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
               <Save className="w-5 h-5 text-[#FBBF24] shrink-0" />
             )}
             <div className="min-w-0">
-              <h2 className="font-display text-xl font-bold truncate">
+              <h2 className="font-display text-base sm:text-lg font-bold leading-snug break-words">
                 {mode === 'create'
                   ? t(lang, 'নতুন সদস্য যোগ করুন', 'Add New Member')
                   : t(lang, 'সদস্যের প্রোফাইল এডিট করুন', 'Edit Member Profile')}

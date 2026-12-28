@@ -6,11 +6,51 @@ import { TranslateButton } from './PWAInstallBanner';
 import type { TranslatePromiseCache } from './OptionalFieldsSection';
 import { translateKeyIfBlank } from './OptionalFieldsSection';
 
-const MAX_ITEMS = 15;
+const MAX_ITEMS = 50;
 const BANGLA_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 
 export function toBanglaNumber(num: number): string {
   return String(num).replace(/\d/g, (d) => BANGLA_DIGITS[Number(d)] || d);
+}
+
+export type RepeatableChildKind = 'son' | 'daughter' | null;
+
+/**
+ * Detects whether a built-in or custom optional profile field represents
+ * Son (পুত্র / ছেলে / Son) or Daughter (কন্যা / মেয়ে / Daughter).
+ */
+export function detectRepeatableChildKind(field: {
+  id?: string;
+  builtInKey?: string;
+  labelBn?: string;
+  labelEn?: string;
+}): RepeatableChildKind {
+  const key = (field.builtInKey || '').toLowerCase();
+  if (key === 'sonname') return 'son';
+  if (key === 'daughtername') return 'daughter';
+
+  const id = (field.id || '').toLowerCase();
+  const bn = (field.labelBn || '').toLowerCase();
+  const en = (field.labelEn || '').toLowerCase();
+
+  if (
+    id === 'sonname' ||
+    bn.includes('পুত্র') ||
+    bn.includes('ছেলে') ||
+    /\bson('?s)?\b/i.test(en)
+  ) {
+    return 'son';
+  }
+  if (
+    id === 'daughtername' ||
+    bn.includes('কন্যা') ||
+    bn.includes('মেয়ে') ||
+    bn.includes('মেয়ে') ||
+    /\bdaughter('?s)?\b/i.test(en)
+  ) {
+    return 'daughter';
+  }
+  return null;
 }
 
 export interface NameEntryPair {
