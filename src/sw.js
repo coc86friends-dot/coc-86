@@ -1,5 +1,5 @@
 /* COC 86 Service Worker — Zero-dependency Network-First with auto cache purge */
-const CACHE_VERSION = 'coc86-runtime-v3';
+const CACHE_VERSION = 'coc86-runtime-v4';
 const NETWORK_TIMEOUT_MS = 3000;
 
 self.addEventListener('install', () => {
@@ -111,4 +111,34 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification.data && event.notification.data.url) || '/';
+
+  event.waitUntil(
+    (async () => {
+      try {
+        const allClients = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const client of allClients) {
+          if (client.url && new URL(client.url).origin === self.location.origin) {
+            if ('focus' in client) {
+              await client.focus();
+            }
+            return;
+          }
+        }
+        if (self.clients.openWindow) {
+          await self.clients.openWindow(targetUrl);
+        }
+      } catch {
+        // Ignore window focus errors
+      }
+    })()
+  );
 });

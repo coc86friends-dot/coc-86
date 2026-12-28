@@ -36,6 +36,7 @@ import {
   APP_UPDATE_MESSAGE_EN,
   AppUpdateInfo,
 } from '../utils/appUpdate';
+import { syncAppBadge } from '../utils/pwaNotifications';
 import { t } from '../utils/translations';
 
 interface NotificationBellProps {
@@ -340,6 +341,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     pendingMembers.length,
     unreadAdminRoleCount,
   ]);
+
+  // Sync PWA App Icon Badge with live unread count
+  useEffect(() => {
+    syncAppBadge(unreadCount);
+  }, [unreadCount]);
 
   // Close dropdown on outside click (desktop)
   useEffect(() => {

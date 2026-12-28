@@ -106,6 +106,7 @@ import { Sidebar } from './components/Sidebar';
 import { Coc86Crest } from './components/Coc86Crest';
 import { EmailRegisterPayload } from './components/AuthPortalCard';
 import { AdminMemberFormData } from './components/MemberFormModal';
+import { showSystemNotification, syncAppBadge } from './utils/pwaNotifications';
 import {
   IOSInstallGuideModal,
   PWAInstallBanner,
@@ -259,6 +260,9 @@ function MainApp() {
   const [focusOpinionTopicToken, setFocusOpinionTopicToken] = useState(0);
   const seenPendingIdsRef = useRef<Set<string> | null>(null);
   const seenAdminRoleNotifIdsRef = useRef<Set<string> | null>(null);
+  const seenNoticeIdsRef = useRef<Set<string> | null>(null);
+  const seenOpinionTopicIdsRef = useRef<Set<string> | null>(null);
+  const seenOpinionMsgIdsRef = useRef<Set<string> | null>(null);
   const ensuredPendingUidRef = useRef<string | null>(null);
   const langRef = useRef<Language>(lang);
   langRef.current = lang;
@@ -533,12 +537,16 @@ function MainApp() {
   // Live internal notices strictly for approved members & admins (blocked for pending users)
   useEffect(() => {
     if (!authReady || !user || (!realIsApproved && !realIsAdmin)) {
+      seenNoticeIdsRef.current = null;
       return;
     }
     const unsubNotices = onSnapshot(
       query(collection(db, 'notices'), limit(50)),
       (snap) => {
-        if (snap.empty) return;
+        if (snap.empty) {
+          seenNoticeIdsRef.current = new Set();
+          return;
+        }
         const list = snap.docs.map((d) => {
           const raw = d.data() as Record<string, unknown>;
           return {
@@ -549,6 +557,33 @@ function MainApp() {
           };
         });
         setNotices(list);
+
+        const activeList = list.filter((n) => n.active !== false);
+        if (seenNoticeIdsRef.current === null) {
+          seenNoticeIdsRef.current = new Set(activeList.map((n) => n.id));
+          return;
+        }
+        const newlyAdded = activeList.filter(
+          (n) => !seenNoticeIdsRef.current!.has(n.id) && n.authorUid !== user.uid
+        );
+        activeList.forEach((n) => seenNoticeIdsRef.current!.add(n.id));
+        if (newlyAdded.length > 0) {
+          const latest = newlyAdded[0];
+          const currentLang = langRef.current;
+          const title =
+            currentLang === 'bn'
+              ? latest.titleBn || latest.titleEn || 'নতুন নোটিশ'
+              : latest.titleEn || latest.titleBn || 'New Notice';
+          const body =
+            currentLang === 'bn'
+              ? (latest.bodyBn || latest.bodyEn || title).slice(0, 140)
+              : (latest.bodyEn || latest.bodyBn || title).slice(0, 140);
+          showSystemNotification({
+            title: currentLang === 'bn' ? `নতুন নোটিশ: ${title}` : `New Notice: ${title}`,
+            body,
+            tag: 'coc86-alert',
+          });
+        }
       },
       () => {
         // ignore errors
@@ -562,6 +597,8 @@ function MainApp() {
     if (!authReady || !user || (!realIsApproved && !realIsAdmin)) {
       setOpinionTopics([]);
       setOpinionMessages([]);
+      seenOpinionTopicIdsRef.current = null;
+      seenOpinionMsgIdsRef.current = null;
       return;
     }
     const unsubTopics = onSnapshot(
@@ -577,6 +614,28 @@ function MainApp() {
           };
         });
         setOpinionTopics(list);
+
+        if (seenOpinionTopicIdsRef.current === null) {
+          seenOpinionTopicIdsRef.current = new Set(list.map((tItem) => tItem.id));
+          return;
+        }
+        const newlyAdded = list.filter(
+          (tItem) => !seenOpinionTopicIdsRef.current!.has(tItem.id) && tItem.authorUid !== user.uid
+        );
+        list.forEach((tItem) => seenOpinionTopicIdsRef.current!.add(tItem.id));
+        if (newlyAdded.length > 0) {
+          const latest = newlyAdded[0];
+          const currentLang = langRef.current;
+          const topicTitle =
+            currentLang === 'bn'
+              ? latest.titleBn || latest.titleEn
+              : latest.titleEn || latest.titleBn;
+          showSystemNotification({
+            title: currentLang === 'bn' ? 'নতুন মতামত / আলোচনা' : 'New Opinion Topic',
+            body: topicTitle,
+            tag: 'coc86-alert',
+          });
+        }
       },
       () => {
         // ignore listener errors
@@ -594,6 +653,28 @@ function MainApp() {
           };
         });
         setOpinionMessages(list);
+
+        if (seenOpinionMsgIdsRef.current === null) {
+          seenOpinionMsgIdsRef.current = new Set(list.map((m) => m.id));
+          return;
+        }
+        const newlyAdded = list.filter(
+          (m) => !seenOpinionMsgIdsRef.current!.has(m.id) && m.authorUid !== user.uid
+        );
+        list.forEach((m) => seenOpinionMsgIdsRef.current!.add(m.id));
+        if (newlyAdded.length > 0) {
+          const latest = newlyAdded[0];
+          const currentLang = langRef.current;
+          const sender = latest.authorNickname || latest.authorFullName || 'COC 86';
+          showSystemNotification({
+            title:
+              currentLang === 'bn'
+                ? `${sender} মতামত দিয়েছেন`
+                : `${sender} posted an opinion`,
+            body: (latest.text || '').slice(0, 140),
+            tag: 'coc86-alert',
+          });
+        }
       },
       () => {
         // ignore listener errors
@@ -1051,23 +1132,15 @@ function MainApp() {
 
     showToast(`🔔 ${notifTitle}: ${applicantName}`);
 
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      try {
-        const n = new Notification(notifTitle, {
-          body: notifBody,
-          icon: '/pwa-192x192.png',
-          tag: `pending-reg-${latest.ownerUid}`,
-        });
-        n.onclick = () => {
-          window.focus();
-          setActivePage('admin');
-          setFocusPendingToken((prev) => prev + 1);
-          n.close();
-        };
-      } catch {
-        // Ignore browsers requiring service worker notifications
-      }
-    }
+    showSystemNotification({
+      title: notifTitle,
+      body: notifBody,
+      tag: 'coc86-alert',
+      onFallbackClick: () => {
+        setActivePage('admin');
+        setFocusPendingToken((prev) => prev + 1);
+      },
+    });
   }, [realIsAdmin, currentPermissions.members, membersLoaded, pendingMembersList, showToast]);
 
   // Helper to ensure ANY signed-in unapproved user (including Google Sign-In) has a pending record
@@ -1388,6 +1461,13 @@ function MainApp() {
     };
   }, [authReady, user, persistNotificationPreference]);
 
+  // Clear PWA App Icon Badge when user is signed out
+  useEffect(() => {
+    if (authReady && !user) {
+      syncAppBadge(0);
+    }
+  }, [authReady, user]);
+
   const mapAuthError = (err: unknown): string => {
     const code = (err as { code?: string })?.code || '';
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
@@ -1628,6 +1708,7 @@ function MainApp() {
 
   const handleSignOut = async () => {
     await signOut(auth);
+    syncAppBadge(0);
     if (activePage === 'admin') setActivePage('home');
     showToast(t(lang, 'লগআউট সম্পন্ন হয়েছে।', 'Signed out.'));
   };
@@ -2405,23 +2486,15 @@ function MainApp() {
         : latest.messageEn || latest.messageBn || title;
     showToast(`🛡️ ${title}`);
 
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      try {
-        const n = new Notification(title, {
-          body,
-          icon: '/pwa-192x192.png',
-          tag: `admin-role-${latest.id}`,
-        });
-        n.onclick = () => {
-          window.focus();
-          setActivePage('admin');
-          setFocusAdminNotificationsToken((prev) => prev + 1);
-          n.close();
-        };
-      } catch {
-        // ignore browsers requiring SW notifications
-      }
-    }
+    showSystemNotification({
+      title,
+      body,
+      tag: 'coc86-alert',
+      onFallbackClick: () => {
+        setActivePage('admin');
+        setFocusAdminNotificationsToken((prev) => prev + 1);
+      },
+    });
   }, [realIsAdmin, adminNotifications, user, showToast]);
 
   const handleSaveAssistantAdmin = async (
@@ -3247,25 +3320,14 @@ function MainApp() {
         currentLang === 'bn' ? APP_UPDATE_MESSAGE_BN : APP_UPDATE_MESSAGE_EN;
       showToast(`🔔 ${msg}`);
 
-      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        try {
-          const n = new Notification(
-            currentLang === 'bn' ? 'COC 86 নতুন আপডেট' : 'COC 86 Update',
-            {
-              body: msg,
-              icon: '/pwa-192x192.png',
-              tag: `coc86-update-${info.buildId}`,
-            }
-          );
-          n.onclick = () => {
-            window.focus();
-            clearAppCacheAndReload();
-            n.close();
-          };
-        } catch {
-          // Ignore browsers requiring service worker notifications
-        }
-      }
+      showSystemNotification({
+        title: currentLang === 'bn' ? 'COC 86 নতুন আপডেট' : 'COC 86 Update',
+        body: msg,
+        tag: `coc86-update-${info.buildId}`,
+        onFallbackClick: () => {
+          clearAppCacheAndReload();
+        },
+      });
     };
 
     const existing = readStoredAppUpdate();
