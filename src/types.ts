@@ -116,6 +116,14 @@ export interface SiteConfig {
   updatedBy?: string;
 }
 
+export interface MemberChamber {
+  id: string;
+  nameBn: string;
+  nameEn: string;
+  addressBn: string;
+  addressEn: string;
+}
+
 export interface MemberProfile {
   id: string;
   ownerUid: string;
@@ -141,6 +149,7 @@ export interface MemberProfile {
   photoUrl?: string;
   singlePhotoUrl?: string;
   familyPhotoUrl?: string;
+  chambers?: MemberChamber[];
   customFields?: Record<string, string>;
   customFieldsEn?: Record<string, string>;
   approvalStatus: ApprovalStatus;

@@ -5,6 +5,7 @@ import {
   BuiltInOptionalFieldKey,
   CustomProfileField,
   Language,
+  MemberChamber,
   MemberProfile,
   ProfessionOption,
 } from '../types';
@@ -21,6 +22,11 @@ import {
   resolveOptionalFieldsBeforeSave,
 } from './OptionalFieldsSection';
 import { PersonalFamilyPhotoFields } from './PersonalFamilyPhotoFields';
+import {
+  ChambersEditor,
+  normalizeChambers,
+  resolveChambersBeforeSave,
+} from './ChambersEditor';
 
 export type AdminMemberFormData = Omit<
   MemberProfile,
@@ -73,6 +79,9 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [singlePhotoUrl, setSinglePhotoUrl] = useState(member?.singlePhotoUrl || '');
   const [familyPhotoUrl, setFamilyPhotoUrl] = useState(member?.familyPhotoUrl || '');
   const [extraPhotosBusy, setExtraPhotosBusy] = useState(false);
+  const [chambers, setChambers] = useState<MemberChamber[]>(() =>
+    normalizeChambers(member?.chambers)
+  );
   const [optionalState, setOptionalState] = useState<OptionalFieldsState>(() => ({
     designation: member?.designation || '',
     designationEn: member?.designationEn || '',
@@ -177,12 +186,15 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
 
     setSaving(true);
     try {
-      const resolvedOptional = await resolveOptionalFieldsBeforeSave(
-        translateCacheRef,
-        optionalState,
-        hiddenBuiltInFields,
-        customFields
-      );
+      const [resolvedOptional, resolvedChambers] = await Promise.all([
+        resolveOptionalFieldsBeforeSave(
+          translateCacheRef,
+          optionalState,
+          hiddenBuiltInFields,
+          customFields
+        ),
+        resolveChambersBeforeSave(translateCacheRef, chambers),
+      ]);
       await onSave({
         fullNameBn: fullNameBn.trim(),
         fullNameEn: fullNameEn.trim(),
@@ -206,6 +218,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
         photoUrl: photoUrl.trim(),
         singlePhotoUrl: singlePhotoUrl.trim(),
         familyPhotoUrl: familyPhotoUrl.trim(),
+        chambers: resolvedChambers,
         customFields: resolvedOptional.customFields,
         customFieldsEn: resolvedOptional.customFieldsEn,
       });
@@ -526,6 +539,15 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             cacheRef={translateCacheRef}
             onChangeBuiltIn={handleChangeBuiltIn}
             onChangeCustom={handleChangeCustom}
+          />
+
+          {/* Dynamic Repeatable Chambers / Office Locations */}
+          <ChambersEditor
+            lang={lang}
+            profession={profession}
+            chambers={chambers}
+            cacheRef={translateCacheRef}
+            onChange={setChambers}
           />
 
           {/* Footer Buttons */}

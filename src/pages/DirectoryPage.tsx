@@ -19,6 +19,7 @@ import {
   UserSquare2,
 } from 'lucide-react';
 import { AdminMemberFormData, MemberFormModal } from '../components/MemberFormModal';
+import { ChambersDisplayList } from '../components/ChambersEditor';
 import { downloadImageFile } from '../utils/downloadHelper';
 import {
   BuiltInOptionalFieldKey,
@@ -540,6 +541,8 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   </div>
                 );
               })()}
+
+              <ChambersDisplayList lang={lang} chambers={selected.chambers} />
 
               {/* Member's Single Photo (displayed above Family Photo) */}
               {getSafeAvatarSrc(selected.singlePhotoUrl) && (

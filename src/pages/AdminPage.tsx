@@ -390,6 +390,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
   };
 
+  const handleMoveProfession = async (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= formConfig.professions.length) return;
+    setProfBusy(true);
+    try {
+      const next = [...formConfig.professions];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      await onSaveFormConfig({ ...formConfig, professions: next });
+      setStatusMsg(t(lang, 'পেশার ক্রম আপডেট হয়েছে।', 'Profession order updated.'));
+    } finally {
+      setProfBusy(false);
+    }
+  };
+
   const translateFieldIfBlank = async (bnSource: string): Promise<string> => {
     const trimmed = bnSource.trim();
     if (!trimmed) return '';
@@ -1240,7 +1255,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </form>
 
             <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
-              {formConfig.professions.map((p) => (
+              {formConfig.professions.map((p, idx) => (
                 <div
                   key={p.value}
                   className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
@@ -1250,15 +1265,38 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <span className="text-slate-400 mx-1.5">·</span>
                     <span className="text-slate-600 text-sm">{p.en}</span>
                   </div>
-                  <button
-                    type="button"
-                    disabled={profBusy || formConfig.professions.length <= 1}
-                    onClick={() => handleRemoveProfession(p.value)}
-                    aria-label={`Remove ${p.en}`}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={profBusy || idx === 0}
+                      onClick={() => handleMoveProfession(idx, -1)}
+                      aria-label={t(lang, `${p.bn} উপরে নিন`, `Move ${p.en} up`)}
+                      title={t(lang, 'উপরে নিন', 'Move up')}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-[#116530] hover:bg-emerald-50 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      <ArrowUp className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={profBusy || idx === formConfig.professions.length - 1}
+                      onClick={() => handleMoveProfession(idx, 1)}
+                      aria-label={t(lang, `${p.bn} নিচে নিন`, `Move ${p.en} down`)}
+                      title={t(lang, 'নিচে নিন', 'Move down')}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-[#116530] hover:bg-emerald-50 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      <ArrowDown className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={profBusy || formConfig.professions.length <= 1}
+                      onClick={() => handleRemoveProfession(p.value)}
+                      aria-label={`Remove ${p.en}`}
+                      title={t(lang, 'মুছুন', 'Remove')}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

@@ -27,6 +27,7 @@ import {
   BuiltInOptionalFieldKey,
   CustomProfileField,
   Language,
+  MemberChamber,
   MemberProfile,
   ProfessionOption,
 } from '../types';
@@ -48,6 +49,12 @@ import {
   resolveOptionalFieldsBeforeSave,
 } from '../components/OptionalFieldsSection';
 import { PersonalFamilyPhotoFields } from '../components/PersonalFamilyPhotoFields';
+import {
+  ChambersDisplayList,
+  ChambersEditor,
+  normalizeChambers,
+  resolveChambersBeforeSave,
+} from '../components/ChambersEditor';
 
 interface ProfilePageProps {
   lang: Language;
@@ -97,6 +104,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [photoUrl, setPhotoUrl] = useState(profile?.photoUrl || '');
   const [singlePhotoUrl, setSinglePhotoUrl] = useState(profile?.singlePhotoUrl || '');
   const [familyPhotoUrl, setFamilyPhotoUrl] = useState(profile?.familyPhotoUrl || '');
+  const [chambers, setChambers] = useState<MemberChamber[]>(() =>
+    normalizeChambers(profile?.chambers)
+  );
   const [extraPhotosBusy, setExtraPhotosBusy] = useState(false);
   const [viewLightbox, setViewLightbox] = useState<{
     src: string;
@@ -203,6 +213,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           photoUrl: compressed,
           singlePhotoUrl: profile.singlePhotoUrl || '',
           familyPhotoUrl: profile.familyPhotoUrl || '',
+          chambers: profile.chambers || [],
           customFields: profile.customFields || {},
           customFieldsEn: profile.customFieldsEn || {},
         });
@@ -237,6 +248,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setPhotoUrl(profile.photoUrl || '');
     setSinglePhotoUrl(profile.singlePhotoUrl || '');
     setFamilyPhotoUrl(profile.familyPhotoUrl || '');
+    setChambers(normalizeChambers(profile.chambers));
     setOptionalState({
       designation: profile.designation || '',
       designationEn: profile.designationEn || '',
@@ -264,12 +276,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
-      const resolvedOptional = await resolveOptionalFieldsBeforeSave(
-        translateCacheRef,
-        optionalState,
-        hiddenBuiltInFields,
-        customFields
-      );
+      const [resolvedOptional, resolvedChambers] = await Promise.all([
+        resolveOptionalFieldsBeforeSave(
+          translateCacheRef,
+          optionalState,
+          hiddenBuiltInFields,
+          customFields
+        ),
+        resolveChambersBeforeSave(translateCacheRef, chambers),
+      ]);
       await onUpdateProfile({
         fullNameBn: fullNameBn.trim(),
         fullNameEn: fullNameEn.trim(),
@@ -293,6 +308,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         photoUrl: photoUrl.trim(),
         singlePhotoUrl: singlePhotoUrl.trim(),
         familyPhotoUrl: familyPhotoUrl.trim(),
+        chambers: resolvedChambers,
         customFields: resolvedOptional.customFields,
         customFieldsEn: resolvedOptional.customFieldsEn,
       });
@@ -569,6 +585,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             />
           </div>
 
+          <ChambersEditor
+            lang={lang}
+            profession={profession}
+            chambers={chambers}
+            cacheRef={translateCacheRef}
+            onChange={setChambers}
+          />
+
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
             <button
               type="button"
@@ -784,6 +808,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 );
               })()}
             </div>
+
+            <ChambersDisplayList lang={lang} chambers={profile.chambers} />
 
             {/* Uploaded My Single Photo & Family Photo Preview Cards */}
             {(getSafeAvatarSrc(profile.singlePhotoUrl) || getSafeAvatarSrc(profile.familyPhotoUrl)) && (
