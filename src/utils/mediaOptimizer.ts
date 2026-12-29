@@ -17,6 +17,8 @@ export interface GeneralImageOptions {
   targetMinKB?: number;
   targetMaxKB?: number;
   skipBelowKB?: number;
+  maxQuality?: number;
+  strictMaxKB?: number;
 }
 
 export interface VideoOptimizationSuccess {
@@ -262,45 +264,44 @@ export async function processProfileImage(file: File): Promise<ProcessedImageRes
   }
 
   const TARGET_SIZE = 400;
-  const TARGET_MIN_BYTES = 100 * 1024;
-  const TARGET_MAX_BYTES = 200 * 1024;
-  const QUALITY_STEPS = [0.88, 0.84, 0.8, 0.76, 0.72, 0.68, 0.64, 0.6];
+  const TARGET_MIN_BYTES = 35 * 1024;
+  const TARGET_MAX_BYTES = 140 * 1024;
+  const QUALITY_STEPS = [0.72, 0.66, 0.6, 0.54, 0.48, 0.42];
 
   const { img, cleanup } = await loadImageFromFile(file);
   try {
     const faceBox = await detectPrimaryFace(img);
     const { sx, sy, side } = computePortraitCrop(img.naturalWidth || img.width, img.naturalHeight || img.height, faceBox);
 
-    const canvas = document.createElement('canvas');
-    canvas.width = TARGET_SIZE;
-    canvas.height = TARGET_SIZE;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas context unavailable.');
+    let outSize = TARGET_SIZE;
+    let blob: Blob | null = null;
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, TARGET_SIZE, TARGET_SIZE);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, sx, sy, side, side, 0, 0, TARGET_SIZE, TARGET_SIZE);
+    for (let pass = 0; pass < 3; pass++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = outSize;
+      canvas.height = outSize;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas context unavailable.');
 
-    let blob = await encodeCanvasToTargetRange(
-      canvas,
-      TARGET_MIN_BYTES,
-      TARGET_MAX_BYTES,
-      QUALITY_STEPS,
-      ['image/jpeg', 'image/webp']
-    );
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, outSize, outSize);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, outSize, outSize);
 
-    // Extra safety pass if an unusually detailed photo still exceeds 200 KB at q=0.60
-    if (blob.size > TARGET_MAX_BYTES) {
       blob = await encodeCanvasToTargetRange(
         canvas,
-        0,
+        pass === 0 ? TARGET_MIN_BYTES : 0,
         TARGET_MAX_BYTES,
-        [0.56, 0.5, 0.45, 0.4],
-        ['image/webp', 'image/jpeg']
+        pass === 0 ? QUALITY_STEPS : [0.58, 0.5, 0.42, 0.35],
+        ['image/jpeg', 'image/webp']
       );
+
+      if (blob.size <= TARGET_MAX_BYTES) break;
+      outSize = Math.max(200, Math.round(outSize * 0.8));
     }
+
+    if (!blob) throw new Error('Could not encode profile image.');
 
     const dataUrl = await blobToDataUrl(blob);
     const processedFile = new File([blob], replaceExtension(file.name, blob.type), {
@@ -338,9 +339,11 @@ export async function compressGeneralImage(
   }
 
   const maxDimension = options.maxDimension ?? 1280;
-  const targetMinBytes = (options.targetMinKB ?? 100) * 1024;
-  const targetMaxBytes = (options.targetMaxKB ?? 200) * 1024;
-  const skipBelowBytes = (options.skipBelowKB ?? 150) * 1024;
+  const targetMinBytes = (options.targetMinKB ?? 60) * 1024;
+  const targetMaxBytes = (options.targetMaxKB ?? 145) * 1024;
+  const strictMaxBytes = (options.strictMaxKB ?? options.targetMaxKB ?? 145) * 1024;
+  const skipBelowBytes = (options.skipBelowKB ?? 110) * 1024;
+  const maxQuality = options.maxQuality ?? 0.72;
   const standardWebType =
     file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp';
 
@@ -351,7 +354,11 @@ export async function compressGeneralImage(
     const longestSide = Math.max(origW, origH);
 
     // Preserve already-small standard images without unnecessary degradation
-    if (standardWebType && file.size < skipBelowBytes && longestSide <= maxDimension) {
+    if (
+      standardWebType &&
+      file.size < Math.min(skipBelowBytes, strictMaxBytes) &&
+      longestSide <= maxDimension
+    ) {
       const dataUrl = await blobToDataUrl(file);
       return {
         file,
@@ -369,10 +376,13 @@ export async function compressGeneralImage(
     let width = Math.max(1, Math.round(origW * initialScale));
     let height = Math.max(1, Math.round(origH * initialScale));
 
-    const QUALITY_STEPS = [0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52, 0.46];
+    const QUALITY_STEPS = [0.82, 0.76, 0.72, 0.66, 0.6, 0.54, 0.48, 0.42].filter(
+      (q) => q <= maxQuality + 0.001
+    );
+    if (QUALITY_STEPS.length === 0) QUALITY_STEPS.push(0.72, 0.62, 0.52, 0.42);
     let finalBlob: Blob | null = null;
 
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 6; attempt++) {
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
@@ -387,20 +397,20 @@ export async function compressGeneralImage(
 
       const candidate = await encodeCanvasToTargetRange(
         canvas,
-        targetMinBytes,
+        attempt === 0 ? targetMinBytes : 0,
         targetMaxBytes,
-        QUALITY_STEPS,
-        ['image/webp', 'image/jpeg']
+        attempt < 2 ? QUALITY_STEPS : [0.58, 0.5, 0.42, 0.35],
+        ['image/jpeg', 'image/webp']
       );
       finalBlob = candidate;
 
-      if (candidate.size <= targetMaxBytes) {
+      if (candidate.size <= strictMaxBytes) {
         break;
       }
 
-      // Gently scale down if still above 200 KB at lowest quality
-      width = Math.max(320, Math.round(width * 0.82));
-      height = Math.max(240, Math.round(height * 0.82));
+      // Gently scale down if still above strict cap
+      width = Math.max(240, Math.round(width * 0.8));
+      height = Math.max(180, Math.round(height * 0.8));
     }
 
     if (!finalBlob) {

@@ -81,10 +81,12 @@ export const PersonalFamilyPhotoFields: React.FC<PersonalFamilyPhotoFieldsProps>
     setBusy(true);
     try {
       const processed = await compressGeneralImage(file, {
-        maxDimension: isSingle ? 1000 : 1200,
-        targetMinKB: 100,
-        targetMaxKB: 200,
-        skipBelowKB: 150,
+        maxDimension: 800,
+        targetMinKB: 40,
+        targetMaxKB: 140,
+        strictMaxKB: 145,
+        skipBelowKB: 110,
+        maxQuality: 0.72,
       });
 
       const uploaded = await uploadMemberPhoto(memberId, kind, processed);

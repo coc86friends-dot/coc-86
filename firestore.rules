@@ -115,14 +115,31 @@ service cloud.firestore {
 
     function isValidApprovedGate(data) {
       return data.keys().hasAll(['approvedAt', 'approvedBy']) &&
-        data.keys().hasOnly(['approvedAt', 'approvedBy', 'ownerUid', 'memberId', 'email', 'fullNameEn', 'fullNameBn']) &&
+        data.keys().hasOnly([
+          'approvedAt', 'approvedBy', 'ownerUid', 'memberId', 'email',
+          'fullNameEn', 'fullNameBn', 'photoUrl', 'singlePhotoUrl', 'familyPhotoUrl', 'updatedAt'
+        ]) &&
         data.approvedAt == request.time &&
         data.approvedBy == request.auth.uid &&
         isOptStr(data, 'ownerUid', 128) &&
         isOptStr(data, 'memberId', 128) &&
         isOptStr(data, 'email', 200) &&
         isOptStr(data, 'fullNameEn', 150) &&
-        isOptStr(data, 'fullNameBn', 150);
+        isOptStr(data, 'fullNameBn', 150) &&
+        isOptStr(data, 'photoUrl', 300000) &&
+        isOptStr(data, 'singlePhotoUrl', 300000) &&
+        isOptStr(data, 'familyPhotoUrl', 300000) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidMemberPhotoPatch(oldData, newData) {
+      return newData.diff(oldData).affectedKeys().hasOnly([
+          'photoUrl', 'singlePhotoUrl', 'familyPhotoUrl', 'updatedAt'
+        ]) &&
+        isOptStr(newData, 'photoUrl', 300000) &&
+        isOptStr(newData, 'singlePhotoUrl', 300000) &&
+        isOptStr(newData, 'familyPhotoUrl', 300000) &&
+        newData.updatedAt == request.time;
     }
 
     function isValidMember(data) {
@@ -447,7 +464,14 @@ service cloud.firestore {
     match /approvedMembers/{uid} {
       allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
       allow list: if isAdmin();
-      allow create, update: if isValidId(uid) && isValidApprovedGate(incoming()) && hasAdminPermission('members', true);
+      allow create: if isValidId(uid) && isValidApprovedGate(incoming()) && hasAdminPermission('members', true);
+      allow update: if isValidId(uid) && (
+        (hasAdminPermission('members', true) && isValidApprovedGate(incoming())) ||
+        (
+          (hasAdminPermission('members', true) || (isSignedIn() && request.auth.uid == uid)) &&
+          isValidMemberPhotoPatch(existing(), incoming())
+        )
+      );
       allow delete: if isValidId(uid) && hasAdminPermission('members', true);
     }
 
@@ -540,7 +564,10 @@ service cloud.firestore {
           ])
         ) ||
         (
-          existing().ownerUid == request.auth.uid &&
+          (
+            existing().ownerUid == request.auth.uid ||
+            (isVerified() && existing().email.lower() == request.auth.token.email.lower())
+          ) &&
           incoming().approvalStatus == existing().approvalStatus &&
           incoming().role == existing().role &&
           incoming().diff(existing()).affectedKeys().hasOnly([

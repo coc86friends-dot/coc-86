@@ -1993,17 +1993,69 @@ function MainApp() {
     }
   };
 
-  // Member Profile Edit submit (owner or admin, strictly cloud Firestore)
+  // Member Profile Edit submit (owner or admin, strictly cloud Firestore — syncs both members & approvedMembers)
   const handleUpdateProfile = async (
     id: string,
     patch: Omit<MemberProfile, 'id' | 'ownerUid' | 'approvalStatus' | 'role' | 'isSample'>
   ) => {
-    const target = members.find((m) => m.id === id);
-    if (!user || !target || (target.ownerUid !== user.uid && !currentPermissions.members)) {
-      return;
+    if (!user) {
+      const msg = t(lang, 'দয়া করে আবার লগইন করুন।', 'Please sign in again.');
+      showToast(msg);
+      throw new Error(msg);
     }
+
+    const userEmailLower = (user.email || '').trim().toLowerCase();
+    const target =
+      members.find((m) => m.id === id) ||
+      members.find((m) => m.ownerUid === user.uid) ||
+      (userEmailLower
+        ? members.find((m) => (m.email || '').trim().toLowerCase() === userEmailLower)
+        : undefined);
+
+    if (!target) {
+      const msg = t(
+        lang,
+        'সদস্যের প্রোফাইল তথ্য খুঁজে পাওয়া যায়নি। পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।',
+        'Could not locate your member record. Please refresh the page and try again.'
+      );
+      showToast(msg);
+      throw new Error(msg);
+    }
+
+    const isEmailOwner =
+      Boolean(userEmailLower) &&
+      (target.email || '').trim().toLowerCase() === userEmailLower;
+    const isOwner = target.ownerUid === user.uid || isEmailOwner;
+    if (!isOwner && !currentPermissions.members) {
+      const msg = t(
+        lang,
+        'এই প্রোফাইল পরিবর্তন করার অনুমতি আপনার নেই।',
+        'You do not have permission to update this profile.'
+      );
+      showToast(msg);
+      throw new Error(msg);
+    }
+
+    const nextPhoto = (patch.photoUrl || '').trim();
     const nextSingle = (patch.singlePhotoUrl || '').trim();
     const nextFamily = (patch.familyPhotoUrl || '').trim();
+
+    // Defensive check so Firestore never rejects an oversized Base64 string (> 290 KB)
+    const maxFieldChars = 290_000;
+    if (
+      nextPhoto.length > maxFieldChars ||
+      nextSingle.length > maxFieldChars ||
+      nextFamily.length > maxFieldChars
+    ) {
+      const msg = t(
+        lang,
+        'ছবির আকার অনেক বড় হয়ে গেছে। অনুগ্রহ করে ছবিটি আবার নির্বাচন করুন যাতে স্বয়ংক্রিয়ভাবে ১৫০ KB-এর নিচে কমপ্রেস হয়।',
+        'One of the selected photos is too large. Please re-select it so it compresses under 150 KB.'
+      );
+      showToast(msg);
+      throw new Error(msg);
+    }
+
     const singleChanged = Boolean(
       nextSingle &&
         (isFreshPhotoUpload(nextSingle) ||
@@ -2014,6 +2066,7 @@ function MainApp() {
         (isFreshPhotoUpload(nextFamily) ||
           nextFamily !== (target.familyPhotoUrl || '').trim())
     );
+
     try {
       const updatePayload: Record<string, unknown> = {
         fullNameEn: patch.fullNameEn,
@@ -2035,7 +2088,7 @@ function MainApp() {
         sonNameEn: patch.sonNameEn || '',
         daughterName: patch.daughterName || '',
         daughterNameEn: patch.daughterNameEn || '',
-        photoUrl: patch.photoUrl || '',
+        photoUrl: nextPhoto,
         singlePhotoUrl: nextSingle,
         familyPhotoUrl: nextFamily,
         chambers: patch.chambers || [],
@@ -2045,7 +2098,33 @@ function MainApp() {
       };
       if (singleChanged) updatePayload.singlePhotoUpdatedAt = serverTimestamp();
       if (familyChanged) updatePayload.familyPhotoUpdatedAt = serverTimestamp();
-      await updateDoc(doc(db, 'members', id), updatePayload);
+
+      // 1. Save to authoritative members document using merge: true
+      await setDoc(doc(db, 'members', target.id), updatePayload, { merge: true });
+
+      // 2. Also sync compressed photos to existing approvedMembers/{uid} document using merge: true
+      const approvedDocId = isOwner && user.uid ? user.uid : target.ownerUid;
+      if (approvedDocId && /^[a-zA-Z0-9_-]{1,128}$/.test(approvedDocId)) {
+        try {
+          const approvedRef = doc(db, 'approvedMembers', approvedDocId);
+          const approvedSnap = await getDoc(approvedRef);
+          if (approvedSnap.exists()) {
+            await setDoc(
+              approvedRef,
+              {
+                photoUrl: nextPhoto,
+                singlePhotoUrl: nextSingle,
+                familyPhotoUrl: nextFamily,
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            );
+          }
+        } catch (approvedErr) {
+          console.warn('Could not mirror photo update to approvedMembers:', approvedErr);
+        }
+      }
+
       const driveMemberName = getDriveMemberName({
         fullNameEn: patch.fullNameEn,
         fullNameBn: patch.fullNameBn,
@@ -2053,7 +2132,7 @@ function MainApp() {
       });
       if (singleChanged) {
         void backupMemberPhotoToDrive({
-          memberId: id,
+          memberId: target.id,
           memberName: driveMemberName,
           photoType: 'single',
           photoUrl: nextSingle,
@@ -2061,7 +2140,7 @@ function MainApp() {
       }
       if (familyChanged) {
         void backupMemberPhotoToDrive({
-          memberId: id,
+          memberId: target.id,
           memberName: driveMemberName,
           photoType: 'family',
           photoUrl: nextFamily,
@@ -2069,7 +2148,31 @@ function MainApp() {
       }
       showToast(t(lang, 'প্রোফাইল সফলভাবে আপডেট হয়েছে।', 'Profile updated successfully.'));
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `members/${id}`);
+      const code = (err as { code?: string })?.code || '';
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      console.error(`Failed to update profile members/${target.id}:`, err);
+      let friendlyMsg = '';
+      if (code === 'permission-denied' || /permission-denied|insufficient permissions/i.test(rawMsg)) {
+        friendlyMsg = t(
+          lang,
+          'প্রোফাইল সংরক্ষণ করা যায়নি (অনুমতি প্রত্যাখ্যাত: permission-denied)। অনুগ্রহ করে লগআউট করে আবার লগইন করুন অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।',
+          'Could not save profile (permission-denied). Please sign out and sign in again, or contact the Admin.'
+        );
+      } else if (/maximum|size|1048576|too large/i.test(rawMsg)) {
+        friendlyMsg = t(
+          lang,
+          'প্রোফাইলের ছবির মোট আকার সীমা ছাড়িয়ে গেছে। অনুগ্রহ করে ছোট আকারের ছবি ব্যবহার করুন।',
+          'Combined photo size exceeded the database limit. Please upload smaller photos.'
+        );
+      } else {
+        friendlyMsg = t(
+          lang,
+          `প্রোফাইল ও ছবি সংরক্ষণ করা যায়নি: ${code || rawMsg}`,
+          `Could not save profile and photos: ${code || rawMsg}`
+        );
+      }
+      showToast(friendlyMsg);
+      throw new Error(friendlyMsg);
     }
   };
 
@@ -3583,7 +3686,12 @@ function MainApp() {
 
   const myExistingProfile =
     user && !isSystemSuperAdmin
-      ? members.find((m) => m.ownerUid === user.uid) || null
+      ? members.find((m) => m.ownerUid === user.uid) ||
+        (user.email
+          ? members.find(
+              (m) => (m.email || '').trim().toLowerCase() === user.email!.trim().toLowerCase()
+            ) || null
+          : null)
       : null;
   const activeProfile = myExistingProfile;
   const emailFallbackName = (user?.email || '').split('@')[0]?.trim() || '';

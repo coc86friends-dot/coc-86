@@ -34,11 +34,17 @@ export async function uploadMemberPhoto(
   const storageRef = ref(storage, path);
 
   try {
-    await uploadBytes(storageRef, processed.blob, {
-      contentType: processed.mimeType || 'image/jpeg',
-      cacheControl: 'public, max-age=31536000',
-    });
-    const url = await getDownloadURL(storageRef);
+    const uploadTask = (async () => {
+      await uploadBytes(storageRef, processed.blob, {
+        contentType: processed.mimeType || 'image/jpeg',
+        cacheControl: 'public, max-age=31536000',
+      });
+      return await getDownloadURL(storageRef);
+    })();
+    const timeoutTask = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Storage upload timed out')), 6000)
+    );
+    const url = await Promise.race([uploadTask, timeoutTask]);
     return { url, storageBacked: true };
   } catch (err) {
     console.warn(`Firebase Storage upload failed for ${path}, using compressed fallback:`, err);

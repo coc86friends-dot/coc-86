@@ -20,6 +20,7 @@ import {
   ZoomIn,
   Download,
   Lock,
+  AlertCircle,
 } from 'lucide-react';
 import { downloadImageFile } from '../utils/downloadHelper';
 import {
@@ -131,6 +132,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [photoMeta, setPhotoMeta] = useState<string>('');
+  const [saveError, setSaveError] = useState<string>('');
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
   const viewFileInputRef = useRef<HTMLInputElement | null>(null);
   const translateCacheRef = useRef<Record<string, { source: string; promise: Promise<string> }>>({});
@@ -183,17 +185,32 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     if (!file) return;
     setPhotoError('');
     setPhotoMeta('');
+    setSaveError('');
     setPhotoBusy(true);
+    let processedDataUrl = '';
     try {
       const processed = await processProfileImage(file);
-      const compressed = processed.dataUrl;
-      setPhotoUrl(compressed);
+      processedDataUrl = processed.dataUrl;
+      setPhotoUrl(processedDataUrl);
       const sizeText = formatBytesKB(processed.sizeBytes, lang);
       const faceHint = processed.faceDetected
         ? t(lang, ' · মুখ শনাক্ত হয়েছে', ' · Face centered')
         : '';
       setPhotoMeta(`${t(lang, '৪০০×৪০০px', '400×400px')} · ${sizeText}${faceHint}`);
-      if (saveImmediately && profile) {
+    } catch {
+      setPhotoError(
+        t(
+          lang,
+          'ছবিটি প্রক্রিয়াকরণ করা যায়নি। অনুগ্রহ করে অন্য একটি JPG/PNG ছবি নির্বাচন করুন।',
+          'Could not process this image. Please choose another JPG or PNG photo.'
+        )
+      );
+      setPhotoBusy(false);
+      return;
+    }
+
+    if (saveImmediately && profile) {
+      try {
         await onUpdateProfile({
           fullNameBn: profile.fullNameBn,
           fullNameEn: profile.fullNameEn,
@@ -214,7 +231,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           sonNameEn: profile.sonNameEn || '',
           daughterName: profile.daughterName || '',
           daughterNameEn: profile.daughterNameEn || '',
-          photoUrl: compressed,
+          photoUrl: processedDataUrl,
           singlePhotoUrl: profile.singlePhotoUrl || '',
           familyPhotoUrl: profile.familyPhotoUrl || '',
           chambers: profile.chambers || [],
@@ -222,18 +239,24 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           customFieldsEn: profile.customFieldsEn || {},
         });
         setSavedMsg(true);
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : t(
+                lang,
+                'প্রোফাইল ছবি সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+                'Could not save your profile photo. Please try again.'
+              );
+        setPhotoError(msg);
+        setSaveError(msg);
+      } finally {
+        setPhotoBusy(false);
       }
-    } catch {
-      setPhotoError(
-        t(
-          lang,
-          'ছবিটি প্রক্রিয়াকরণ করা যায়নি। অনুগ্রহ করে অন্য একটি JPG/PNG ছবি নির্বাচন করুন।',
-          'Could not process this image. Please choose another JPG or PNG photo.'
-        )
-      );
-    } finally {
-      setPhotoBusy(false);
+      return;
     }
+
+    setPhotoBusy(false);
   };
 
   const startEdit = () => {
@@ -266,6 +289,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       customValuesEn: { ...(profile.customFieldsEn || {}) },
     });
     setSavedMsg(false);
+    setSaveError('');
+    setPhotoError('');
     setEditing(true);
   };
 
@@ -279,6 +304,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaveError('');
     try {
       const [resolvedOptional, resolvedChambers] = await Promise.all([
         resolveOptionalFieldsBeforeSave(
@@ -318,6 +344,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       });
       setEditing(false);
       setSavedMsg(true);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : t(
+              lang,
+              'প্রোফাইল ও ছবি সংরক্ষণ করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+              'Could not save profile and photos. Please try again.'
+            );
+      setSaveError(msg);
     } finally {
       setSaving(false);
     }
@@ -375,9 +411,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         )}
       </div>
 
-      {savedMsg && (
+      {savedMsg && !saveError && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-[#116530] text-sm font-medium">
           {t(lang, 'আপনার প্রোফাইল সফলভাবে হালনাগাদ হয়েছে।', 'Your profile has been updated.')}
+        </div>
+      )}
+
+      {saveError && !editing && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium flex items-start gap-2.5">
+          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-600" />
+          <span>{saveError}</span>
         </div>
       )}
 
@@ -389,13 +432,23 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </h2>
             <button
               type="button"
-              onClick={() => setEditing(false)}
+              onClick={() => {
+                setSaveError('');
+                setEditing(false);
+              }}
               className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
               aria-label="Cancel editing"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          {saveError && (
+            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium flex items-start gap-2.5">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-600" />
+              <span>{saveError}</span>
+            </div>
+          )}
 
           {/* Profile Photo Upload Card */}
           <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center gap-5">
@@ -592,10 +645,20 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             />
           </div>
 
+          {saveError && (
+            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium flex items-start gap-2.5">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-600" />
+              <span>{saveError}</span>
+            </div>
+          )}
+
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
             <button
               type="button"
-              onClick={() => setEditing(false)}
+              onClick={() => {
+                setSaveError('');
+                setEditing(false);
+              }}
               className="px-5 py-2.5 rounded-full border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 cursor-pointer"
             >
               {t(lang, 'বাতিল', 'Cancel')}
