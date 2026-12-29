@@ -139,8 +139,8 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
                 <p>
                   {t(
                     lang,
-                    'উপরের "নিবন্ধন" ট্যাবে ক্লিক করে লাল তারকা (*) চিহ্নিত জরুরি তথ্যগুলো পূরণ করে আবেদন জমা দিন। অ্যাডমিনের অনুমোদনের পর আপনার হোয়াটসঅ্যাপে নিশ্চিতকরণ বার্তা পাঠানো হবে।',
-                    'Click the "Register" tab above, fill in all required fields marked with a red asterisk (*), and submit your application. After admin approval, a confirmation message will be sent to your WhatsApp.'
+                    'উপরের "নিবন্ধন" ট্যাবে ক্লিক করে লাল তারকা (*) চিহ্নিত জরুরি তথ্যগুলো পূরণ করে আবেদন জমা দিন। অ্যাডমিনের অনুমোদনের পর আপনার হোয়াটসঅ্যাপে নিশ্চিতকরণ বার্তা পাঠানো হবে এবং আপনি পোর্টালে প্রবেশ করতে পারবেন।',
+                    'Click the "Register" tab above, fill in all required fields marked with a red asterisk (*), and submit your application. After admin approval, a confirmation message will be sent to your WhatsApp and you will be able to access the portal.'
                   )}
                 </p>
               </div>
